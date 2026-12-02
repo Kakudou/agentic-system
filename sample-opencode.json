@@ -56,19 +56,123 @@
             }
           ],
           "limit": {
-            "context": 224000,
-            "tokens": 32000
+            "context": 131072,
+            "output": 16384
           }
         }
       }
     }
   },
-  "model": "llamacpp/qwen3.8-27b#medium",
+  "model": "openai/gpt-6.1-sol",
   "default_agent": "osho",
   "experimental": {
-    "subagent_depth": 1
+    "subagent_depth": 2
   },
+  "agents": {
+    "osho": {
+      "description": "Ōshō — Controller",
+      "mode": "primary",
+      "model": "openai/gpt-6.1-sol#medium"
+    },
+    "kinsho": {
+      "description": "Kinshō — Requirements",
+      "mode": "subagent",
+      "model": "claude-agent/sonnet#high"
+    },
+    "kakugyo": {
+      "description": "Kakugyō — Architecture",
+      "mode": "subagent",
+      "model": "claude-agent/opus#xhigh"
+    },
+    "fuhyo": {
+      "description": "Fuhyō — Implementation",
+      "mode": "subagent",
+      "model": "claude-agent/opus#high"
+    },
+    "ginsho": {
+      "description": "Ginshō — Validation",
+      "mode": "subagent",
+      "model": "openai/gpt-6-astra#high"
+    },
+    "keima": {
+      "description": "Keima — Adversarial review",
+      "mode": "subagent",
+      "model": "openai/gpt-6-astra#xhigh"
+    },
+    "kyosha": {
+      "description": "Kyōsha — Research",
+      "mode": "subagent",
+      "model": "openai/gpt-6.1-sol#medium"
+    },
+    "hisha": {
+      "description": "Hisha — Presentation",
+      "mode": "subagent",
+      "model": "openai/gpt-6.1-sol#low"
+    }
+  },
+
+
+
   "plugins":  [
+    {
+      "package": "./plugins/opencode-quota-switch",
+      "options": {
+        "defaultAgent": "osho",
+        "pollSeconds": 60,
+        "timeoutSeconds": 15,
+        "recheckSeconds": 120,
+        "budgets": {
+          "claude-agent": {
+            "meter": "claude",
+            "switchAt": 85,
+            "windows": {
+              "weekly": {
+                "switchAt": 90
+              }
+            },
+            "modelScopes": {
+              "opus": "Opus",
+              "sonnet": "Sonnet"
+            }
+          },
+          "openai": {
+            "meter": "codex",
+            "switchAt": 85,
+            "windows": {
+              "weekly": {
+                "switchAt": 90
+              }
+            }
+          }
+        },
+        "agents": {
+          "osho": {
+            "fallback": "claude-agent/sonnet#medium"
+          },
+          "kinsho": {
+            "fallback": "openai/gpt-6.1-sol#high"
+          },
+          "kakugyo": {
+            "fallback": "openai/gpt-6-astra#xhigh"
+          },
+          "fuhyo": {
+            "fallback": "openai/gpt-6-astra#high"
+          },
+          "ginsho": {
+            "fallback": "claude-agent/opus#high"
+          },
+          "keima": {
+            "fallback": "claude-agent/opus#xhigh"
+          },
+          "kyosha": {
+            "fallback": "claude-agent/sonnet#high"
+          },
+          "hisha": {
+            "fallback": "claude-agent/sonnet#medium"
+          }
+        }
+      }
+    },
     {
       "package": "./manual_plugins/tencentdb-agent-memory/tencentdb",
 
@@ -80,18 +184,18 @@
 
         "memory": {
           "instanceId": "default",
-          "teamId": "team-",
-          "userId": "usr-",
+          "teamId": "team-7a2c5kh1ch",
+          "userId": "usr-7a1ou3bjbj",
 
           "agents": {
-            "osho": "TENCENT_AGENT_ID_OSHO",
-            "kyosha": "TENCENT_AGENT_ID_KYOSHA",
-            "kinsho": "TENCENT_AGENT_ID_KINSHO",
-            "keima": "TENCENT_AGENT_ID_KEIMA",
-            "kakugyo": "TENCENT_AGENT_ID_KAKUGYO",
-            "hisha": "TENCENT_AGENT_ID_HISHA",
-            "ginsho": "TENCENT_AGENT_ID_GINSHO",
-            "fuhyo": "TENCENT_AGENT_ID_FUHYO"
+            "osho": "agt-7a3qa9mf4w",
+            "kyosha": "agt-7a3xjadjki",
+            "kinsho": "agt-7a335j62cn",
+            "keima": "agt-7a4a3qt1rz",
+            "kakugyo": "agt-7a4wd85hot",
+            "hisha": "agt-7a6qra7b19",
+            "ginsho": "agt-7a60jgfwsz",
+            "fuhyo": "agt-7a68j3excl"
           }
         },
 
@@ -159,5 +263,8 @@
         }
       }
     }
-  ]
+  ],
+  "websearch": {
+    "provider": "random"
+  }
 }

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "osho",
+  "model": "openai/gpt-6.2-sol",
+  "agents": {
+    "osho": {
+      "description": "Ōshō — Controller",
+      "mode": "primary",
+      "model": "openai/gpt-6.2-sol#medium"
+    },
+    "kinsho": {
+      "description": "Kinshō — Requirements",
+      "mode": "subagent",
+      "model": "claude-agent/sonnet#high"
+    },
+    "kakugyo": {
+      "description": "Kakugyō — Architecture",
+      "mode": "subagent",
+      "model": "claude-agent/opus#xhigh"
+    },
+    "fuhyo": {
+      "description": "Fuhyō — Implementation",
+      "mode": "subagent",
+      "model": "claude-agent/opus#high"
+    },
+    "ginsho": {
+      "description": "Ginshō — Validation",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-astra#high"
+    },
+    "keima": {
+      "description": "Keima — Adversarial review",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-astra#xhigh"
+    },
+    "kyosha": {
+      "description": "Kyōsha — Research",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#medium"
+    },
+    "hisha": {
+      "description": "Hisha — Presentation",
+      "mode": "subagent",
+      "model": "openai/gpt-6.2-sol#low"
+    }
+  },
+  "plugins": [
+    {
+      "package": "./plugins/opencode-quota-switch",
+      "options": {
+        "defaultAgent": "osho",
+        "pollSeconds": 60,
+        "timeoutSeconds": 15,
+        "recheckSeconds": 120,
+        "budgets": {
+          "claude-agent": {
+            "meter": "claude",
+            "switchAt": 85,
+            "windows": {
+              "weekly": {
+                "switchAt": 90
+              }
+            },
+            "modelScopes": {
+              "opus": "Opus",
+              "sonnet": "Sonnet"
+            }
+          },
+          "openai": {
+            "meter": "codex",
+            "switchAt": 85,
+            "windows": {
+              "weekly": {
+                "switchAt": 90
+              }
+            }
+          }
+        },
+        "agents": {
+          "osho": {
+            "fallback": "claude-agent/sonnet#medium"
+          },
+          "kinsho": {
+            "fallback": "openai/gpt-6.2-sol#high"
+          },
+          "kakugyo": {
+            "fallback": "openai/gpt-6.2-astra#xhigh"
+          },
+          "fuhyo": {
+            "fallback": "openai/gpt-6.2-astra#high"
+          },
+          "ginsho": {
+            "fallback": "claude-agent/opus#high"
+          },
+          "keima": {
+            "fallback": "claude-agent/opus#xhigh"
+          },
+          "kyosha": {
+            "fallback": "claude-agent/sonnet#high"
+          },
+          "hisha": {
+            "fallback": "claude-agent/sonnet#medium"
+          }
+        }
+      }
+    }
+  ]
+}
