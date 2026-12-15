@@ -13,9 +13,7 @@ system.md       → global law and routing
 agents/*.md     → role and authority boundaries
 skills/*        → portable capability procedures
 plugins/*       → runtime enforcement and managed skill-mode routing
-manual_plugins/* → host-side infrastructure integrations (e.g. TencentDB memory)
 host/tools      → actual capability
-TencentDB       → durable memory infrastructure
 Obsidian        → configured knowledge base
 ```
 
@@ -312,7 +310,7 @@ Responsibilities are continuous; invocation is **proportional**. Quick NPC conve
 
 The **shared RPG layer is agent and Markdown only**: it owns session lifecycle, scene and narrative contracts, player/character continuity, event/chronicle separation and evidence policy. No RPG Python script, runtime service, plugin, network call or external rulebook is required; agents read skill-local `.md` content and use only their pre-existing host file capabilities. **One selected rules layer** owns mechanics and lore: Shadowrun Sixth World 6E or the Cypher System SRD. Neither layer silently imports the other's statistics, Edge semantics, or advancement. The distinct `09-rp-*` chatbot capabilities are not prerequisites for a gamemaster session.
 
-For durable play Fuhyō performs ordinary host Markdown writes to `events.md` as the append-only committed history, `state.md` and `recap.md` as recoverable projections, and `chronicle.md` as fiction derived from committed history. GM-only secrets remain separated. A persisted ledger is needed because managed TencentDB memory may be disabled by the mode router in gamemaster mode; never assume it is enabled. If filesystem writes are impossible, transparently provide a copyable checkpoint and label it unsaved. A character imported from an external game remains untouched unless the player/real GM authorizes writing its source. Across runs, a character's canonical progression record changes only at the end of a run, through a debrief whose changes the player approves; runs import from that record and never overwrite it.
+For durable play Fuhyō performs ordinary host Markdown writes to `events.md` as the append-only committed history, `state.md` and `recap.md` as recoverable projections, and `chronicle.md` as fiction derived from committed history. GM-only secrets remain separated. A persisted ledger is needed because runtime memory may be unavailable; never assume it is enabled. If filesystem writes are impossible, transparently provide a copyable checkpoint and label it unsaved. A character imported from an external game remains untouched unless the player/real GM authorizes writing its source. Across runs, a character's canonical progression record changes only at the end of a run, through a debrief whose changes the player approves; runs import from that record and never overwrite it.
 
 **Fiction-first is a presentation contract, not a hidden mechanics rewrite.** Describe the physical challenge and NPC reaction first; do not habitually demand a visible number/skill check. Still obtain actual dice evidence and preserve player-controlled Edge, Effort, Pool and other choices under the selected official rules. Any dice-free narrative resolution that changes those rules requires an explicit table policy and is recorded as a house rule. No invented RNG, no player-controlled expenditures by fiat, and no predetermined ending.
 
@@ -345,11 +343,11 @@ Obsidian knowledge and runtime memory are separate systems.
 
 ## Durable Memory
 
-Durable memory is infrastructure backed by TencentDB.
+Durable memory is host-provided infrastructure, when available.
 
 `system.md` defines no memory-record protocol and no automatic-memory state machine.
 
-Memory access uses the host's configured durable-memory capability; in the OpenCode installation that is the TencentDB-backed integration. The mode-router also publishes per-session plugin policy that can disable memory capture and memory tools in some modes.
+Memory access uses the host's configured durable-memory capability. Do not assume one is installed or enabled.
 
 Global rules are intentionally small:
 
@@ -361,7 +359,7 @@ Global rules are intentionally small:
 - never replace failed memory access with invented recollection;
 - drafts, hidden reasoning, tool state, and secrets are not durable memory merely because they appeared in a turn.
 
-TencentDB schema, indexing, retention, retrieval ranking, dream mechanics, and write behavior belong to infrastructure or the dedicated memory capability that invokes them.
+Memory schema, indexing, retention, retrieval ranking, and write behavior belong to infrastructure or the dedicated memory capability that invokes them.
 
 ## Optional Response Gadgets
 
@@ -384,7 +382,7 @@ A selected gadget:
 - is never rerolled or replaced merely because it suppressed itself or failed;
 - never claims a random selection occurred unless trusted randomness actually selected it.
 
-Delivered ambient gadget appendages are enclosed in the generic `otsumi-ephemeral` markers. TencentDB automatic turn capture excludes those marked appendages so random news, fun facts, and teaching snippets do not become durable conversational memory merely because they were displayed. Explicit knowledge writes performed by a gadget, such as an authorized SRS-card write, remain separate normal effects and require their own successful verification.
+Explicit knowledge writes performed by a gadget, such as an authorized SRS-card write, remain separate normal effects and require their own successful verification.
 
 ## Safety and Domain Authorization
 

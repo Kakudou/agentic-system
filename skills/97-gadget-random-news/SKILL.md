@@ -66,12 +66,10 @@ Choose one eligible story from the selected topic's verified pool. Prefer substa
 ### 6. Append
 
 ```markdown
-<!-- otsumi-ephemeral:start -->
 ---
 ### 📰 Random News — <Cybersecurity|France>
 
 **<headline>** — <one or two sentence factual summary>. [source]
-<!-- otsumi-ephemeral:end -->
 ```
 
 Prefer the authoritative or underlying source as the main link.

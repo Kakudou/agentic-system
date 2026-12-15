@@ -56,12 +56,10 @@ Choose one eligible fact from the small verified pool using `otsumi_rng` (unifor
 ### 5. Append
 
 ```markdown
-<!-- otsumi-ephemeral:start -->
 ---
 ### 🧠 Random Fun Fact
 
 **<short fact title>** — <one or two concise sentences>. [source]
-<!-- otsumi-ephemeral:end -->
 ```
 
 Prefer the underlying source as the link. A Reddit discussion may be secondary when useful.

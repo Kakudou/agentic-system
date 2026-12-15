@@ -6,7 +6,6 @@ import * as matcher from "../lib/matcher.js"
 
 const MANAGED_PLUGIN_IDS = [
   "kakudou.response-gadgets",
-  "kakudou.tencentdb-memory",
 ]
 
 function versionTwoConfig() {

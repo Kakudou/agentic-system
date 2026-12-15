@@ -18,9 +18,6 @@ skills/*/SKILL.md
 
 plugins/
     host-enforced runtime behavior such as skill-mode routing, ambient response gadgets, and RPG dice
-
-manual_plugins/
-    optional host integrations such as TencentDB Agent Memory
 ```
 
 The layers are intentionally separate. A reusable skill should not need to know the Shogi board, internal agent names, or runtime mode policy.
@@ -114,15 +111,15 @@ The gadget skills (`97-gadget-*`) are not mode-managed: they pass through to nor
 
 ### Per-session plugin policy
 
-The router is also the per-session authority for the runtime plugins listed under `managed_plugins` in `modes.yml`: `kakudou.response-gadgets`, `kakudou.tencentdb-memory`, and `kakudou.rpg-dice`. A managed plugin is enabled in a session only when the active mode lists it under `plugins:` (a mode that `extends` another inherits its parent's list).
+The router is also the per-session authority for the runtime plugins listed under `managed_plugins` in `modes.yml`: `kakudou.response-gadgets` and `kakudou.rpg-dice`. A managed plugin is enabled in a session only when the active mode lists it under `plugins:` (a mode that `extends` another inherits its parent's list).
 
-| Mode | Response gadgets | TencentDB memory | RPG dice |
-| --- | --- | --- | --- |
-| `dev`, `dev-python` | enabled | enabled | disabled |
-| `chatbot` | disabled | disabled | disabled |
-| `gamemaster` | disabled | disabled | enabled |
+| Mode | Response gadgets | RPG dice |
+| --- | --- | --- |
+| `dev`, `dev-python` | enabled | disabled |
+| `chatbot` | disabled | disabled |
+| `gamemaster` | disabled | enabled |
 
-Each plugin re-checks this policy before its own effects (selection, memory capture, dice rolls) and fails closed when the policy cannot be resolved.
+Each plugin re-checks this policy before its own effects (selection, dice rolls) and fails closed when the policy cannot be resolved.
 
 ## Ambient response gadgets
 
@@ -130,7 +127,7 @@ Each plugin re-checks this policy before its own effects (selection, memory capt
 
 The host-free gadget core lives at `plugins/response-gadgets-v2/lib/core/`, with its TypeScript declarations retained alongside the JavaScript. `npm --prefix plugins/response-gadgets-v2 test` discovers both the adapter and relocated core tests.
 
-Selection is evaluated once per eligible user turn, survives tool-continuation requests without rerolling, and never creates a second synthetic assistant turn. Gadget appendices use generic `otsumi-ephemeral` markers so TencentDB capture can exclude ambient display-only material from durable memory.
+Selection is evaluated once per eligible user turn, survives tool-continuation requests without rerolling, and never creates a second synthetic assistant turn.
 
 The default ambient policy is enabled for ordinary work modes and suppressed for locked chatbot/gamemaster modes so a random out-of-character appendix cannot violate persona or narration format. The mode-router's per-mode `plugins:` lists in `plugins/mode-router-v2/modes.yml` are authoritative for plugin enablement; the response-gadgets plugin has no independent mode override. Manual gadget invocation remains independent of the random selector.
 
@@ -142,13 +139,11 @@ Obsidian topology is configuration, not global system law.
 
 ## Memory
 
-Durable memory is provided by [TencentDB-Agent-Memory](https://github.com/TencentCloud/TencentDB-Agent-Memory).
+Durable memory, when available, uses the host's configured capability.
 
-`manual_plugins/tencentdb-agent-memory/tencentdb` integrates it with OpenCode and adds the local dream workflow. Memory schema, retrieval, persistence, and retention belong to that infrastructure rather than to `system.md` or ordinary skills.
+Memory schema, retrieval, persistence, and retention belong to that infrastructure rather than to `system.md` or ordinary skills.
 
-Obsidian knowledge and TencentDB memory are separate systems.
-
-Memory capture and memory tools follow the router's per-session plugin policy, so they are off in modes that do not list `kakudou.tencentdb-memory`.
+Obsidian knowledge and runtime memory are separate systems.
 
 ## Repository layout
 
@@ -157,7 +152,6 @@ Memory capture and memory tools follow the router's per-session plugin policy, s
 - [skills/](skills/) — reusable capabilities at `skills/<name>/SKILL.md`.
 - `skills/synced/` — a synced bucket directory (one ID-named folder) holding externally sourced skills (`docs`, `docx`, `google-workspace`, `import-memory`, `morning`, `pdf`, `pptx`, `skill-creator`, `xlsx`), listed with their `source` (`anthropic` / `anthropic-example`) in its `manifest.json`. These are not JohnnyDecimal skills of this repository.
 - [plugins/](plugins/) — automatically loaded OpenCode plugins / hard guardrails.
-- [manual_plugins/](manual_plugins/) — optional integrations that must be configured explicitly.
 - [sample-opencode.json](sample-opencode.json) — example OpenCode configuration.
 
 ## Install
@@ -175,25 +169,13 @@ ln -s ~/.agentic-system/system.md ~/.config/opencode/AGENTS.md
 ln -s ~/.agentic-system/agents ~/.config/opencode/agents
 ln -s ~/.agentic-system/skills ~/.config/opencode/skills
 ln -s ~/.agentic-system/plugins ~/.config/opencode/plugins
-ln -s ~/.agentic-system/manual_plugins ~/.config/opencode/manual_plugins
 ```
 
-The `plugins/` symlink provides the hard runtime plugins. Configure manual integrations separately in the OpenCode configuration as needed; see [sample-opencode.json](sample-opencode.json).
+The `plugins/` symlink provides the hard runtime plugins; see [sample-opencode.json](sample-opencode.json).
 
 Set OpenCode V2's `default_agent` to `osho` (as in the sample configuration) so ordinary sessions enter through the repository's sole user-facing controller rather than the host's built-in primary agent.
 
 Keep OpenCode V2's default `experimental.subagent_depth` of `1`. Delegation is single-level: Kakugyō returns a dispatch plan and Ōshō performs every spawn, so no subagent ever launches another. Ordered per-agent `subagent` permission rules let only Ōshō spawn, and only the Shōgi board IDs, so built-in/general agents are not a bypass around Fuhyō or the other ownership boundaries.
-
-For TencentDB memory, map each Shogi agent to its own Tencent `agent_id`. Leave an agent unmapped rather than using a shared fallback unless shared memory identity is explicitly intended.
-
-TencentDB setup:
-
-```bash
-cd ~/.agentic-system/manual_plugins/tencentdb-agent-memory
-cp source_env.example source_env   # then replace every placeholder value
-```
-
-`source_env` holds real secrets; it is untracked and git-ignored. Keys previously committed in `source_env` remain in git history; rotate them. History scrubbing is a separate owner step.
 
 ### Copilot
 
@@ -212,7 +194,7 @@ Host-specific delegation adapters remain the host's responsibility.
 - **Portable skills.** Capability procedures do not depend on this board or its runtime mode implementation.
 - **Evidence over assertion.** Never convert plans, expectations, or missing evidence into observed success.
 - **Runtime policy in runtime code.** Hard enforcement such as skill modes belongs to plugins, not prose duplicated across skills.
-- **Configuration has an owner.** Obsidian topology belongs to the vault-overview skill; durable memory belongs to TencentDB.
+- **Configuration has an owner.** Obsidian topology belongs to the vault-overview skill; durable memory belongs to the host's configured infrastructure.
 - **Plain contracts.** Keep the repository inspectable and understandable without hidden workflow schemas.
 
 ## Fiction-first tabletop RPG (gamemaster mode)

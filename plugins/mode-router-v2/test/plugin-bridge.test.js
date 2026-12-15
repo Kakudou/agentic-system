@@ -18,7 +18,6 @@ function pluginConfig(defaultMode = "dev") {
     default_mode: defaultMode,
     managed_plugins: [
       "kakudou.response-gadgets",
-      "kakudou.tencentdb-memory",
     ],
     mode: [
       {
@@ -26,7 +25,6 @@ function pluginConfig(defaultMode = "dev") {
         prefixes_allowed: ["05-dev-*"],
         plugins: [
           "kakudou.response-gadgets",
-          "kakudou.tencentdb-memory",
         ],
       },
       {
@@ -279,6 +277,6 @@ test("mode-router imports no managed plugin consumer and creates no static plugi
       true,
       `${file} imports outside mode-router: ${imports.join(", ")}`,
     )
-    assert.doesNotMatch(source, /response-gadgets-v2|otsumi-progression-v2|tencentdb-agent-memory/)
+    assert.doesNotMatch(source, /response-gadgets-v2|otsumi-progression-v2/)
   }
 })

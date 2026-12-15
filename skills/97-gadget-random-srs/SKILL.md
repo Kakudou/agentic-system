@@ -96,7 +96,6 @@ If a persistence attempt is blocked or fails, continue without claiming a write.
 The appendix has exactly three sections, separated by `---` lines:
 
 ```markdown
-<!-- otsumi-ephemeral:start -->
 ---
 ### 📚 Random SRS — <Japanese|German>
 
@@ -113,7 +112,6 @@ The appendix has exactly three sections, separated by `---` lines:
 - <target-language item> — <short English meaning> → <persisted: <deck-relative path> | skipped: <reason>>
 
 <When disclosure applies: ⚠ Wrote to <root or deck> inside configured submodule <submodule>.>
-<!-- otsumi-ephemeral:end -->
 ```
 
 Rules for the sections:

@@ -376,9 +376,6 @@ export default {
       })
     })
 
-    // Selection happens before model dispatch so the gadget can execute
-    // inside the same assistant turn. TencentDB therefore still observes one
-    // ordinary completed turn rather than a synthetic follow-up turn.
     // OpenCode V2: ambient selection runs in the model `context` hook so
     // it can influence the same assistant turn without creating a synthetic
     // follow-up turn. This is intentionally not the legacy V1 plugin API.

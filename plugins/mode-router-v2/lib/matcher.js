@@ -4,7 +4,6 @@ const JOHNNY_DECIMAL_PREFIX = /^\d{2}-/
 // configuration cannot be read. Keep this list aligned with modes.yml.
 const FAIL_CLOSED_MANAGED_PLUGIN_IDS = new Set([
   "kakudou.response-gadgets",
-  "kakudou.tencentdb-memory",
   "kakudou.rpg-dice",
 ])
 export function isJohnnyDecimalIdentifier(value) {
