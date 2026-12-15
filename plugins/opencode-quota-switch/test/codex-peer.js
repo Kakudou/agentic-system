@@ -17,6 +17,10 @@ for await (const line of lines) {
     setImmediate(() => process.stdout.write('ult":{"platformOs":"linux"}}\n'))
   } else if (phase === 1 && message.method === "initialized" && message.id === undefined) {
     phase++
+  } else if (phase === 2 && message.method === "account/read" && message.params.refreshToken === false) {
+    const account = mode === "no-account" ? null : {type:"chatgpt",email:"fixture@example.test",planType:"plus"}
+    process.stdout.write(JSON.stringify({id:3,result:{account}}) + "\n")
+    if (mode === "account-change") process.stdout.write('{"method":"account/updated","params":{"planType":"pro"}}\n')
   } else if (phase === 2 && message.method === "account/rateLimits/read" && message.params.excludeResetCreditDetails) {
     if (mode === "app-server" && process.env.QUOTA_SMOKE_FILE) {
       const result = JSON.parse(await readFile(process.env.QUOTA_SMOKE_FILE, "utf8"))

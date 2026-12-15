@@ -1,5 +1,5 @@
-// Ōtsumi RPG dice engine — portable host-free core.
-// Both OpenCode V2 and Claude Code invoke it in-process; no service or MCP server.
+// Ōtsumi RPG dice engine — authoritative plugin-local OpenCode core.
+// OpenCode V2 invokes it in-process; no service or MCP server.
 // The host provides an unbiased cryptographic randomBelow(n) implementation.
 
 export const RPG_DICE = Object.freeze({

@@ -21,9 +21,6 @@ plugins/
 
 manual_plugins/
     optional host integrations such as TencentDB Agent Memory
-
-claude_plugins/
-    Claude Code host adapters
 ```
 
 The layers are intentionally separate. A reusable skill should not need to know the Shogi board, internal agent names, or runtime mode policy.
@@ -131,9 +128,11 @@ Each plugin re-checks this policy before its own effects (selection, memory capt
 
 `plugins/response-gadgets-v2` owns the occasional Fun Fact, News, and SRS selections. The three gadget skills remain ordinary portable capabilities; they do not contain their own probability gates or know which agent selected them.
 
+The host-free gadget core lives at `plugins/response-gadgets-v2/lib/core/`, with its TypeScript declarations retained alongside the JavaScript. `npm --prefix plugins/response-gadgets-v2 test` discovers both the adapter and relocated core tests.
+
 Selection is evaluated once per eligible user turn, survives tool-continuation requests without rerolling, and never creates a second synthetic assistant turn. Gadget appendices use generic `otsumi-ephemeral` markers so TencentDB capture can exclude ambient display-only material from durable memory.
 
-The default ambient policy is enabled for ordinary work modes and suppressed for locked chatbot/gamemaster modes so a random out-of-character appendix cannot violate persona or narration format. The plugin accepts an explicit mode override when a deployment wants different ambient behavior; manual gadget invocation remains independent of the random selector.
+The default ambient policy is enabled for ordinary work modes and suppressed for locked chatbot/gamemaster modes so a random out-of-character appendix cannot violate persona or narration format. The mode-router's per-mode `plugins:` lists in `plugins/mode-router-v2/modes.yml` are authoritative for plugin enablement; the response-gadgets plugin has no independent mode override. Manual gadget invocation remains independent of the random selector.
 
 ## Obsidian
 
@@ -159,7 +158,6 @@ Memory capture and memory tools follow the router's per-session plugin policy, s
 - `skills/synced/` — a synced bucket directory (one ID-named folder) holding externally sourced skills (`docs`, `docx`, `google-workspace`, `import-memory`, `morning`, `pdf`, `pptx`, `skill-creator`, `xlsx`), listed with their `source` (`anthropic` / `anthropic-example`) in its `manifest.json`. These are not JohnnyDecimal skills of this repository.
 - [plugins/](plugins/) — automatically loaded OpenCode plugins / hard guardrails.
 - [manual_plugins/](manual_plugins/) — optional integrations that must be configured explicitly.
-- [claude_plugins/otsumi/](claude_plugins/otsumi/) — the Claude Code mod and the host-free cores it shares with the OpenCode plugins (response gadgets so far).
 - [sample-opencode.json](sample-opencode.json) — example OpenCode configuration.
 
 ## Install
@@ -184,7 +182,7 @@ The `plugins/` symlink provides the hard runtime plugins. Configure manual integ
 
 Set OpenCode V2's `default_agent` to `osho` (as in the sample configuration) so ordinary sessions enter through the repository's sole user-facing controller rather than the host's built-in primary agent.
 
-Keep OpenCode V2's default `experimental.subagent_depth` of `1`. Delegation is single-level: Kakugyō returns a dispatch plan and Ōshō performs every spawn, so no subagent ever launches another (the same shape Claude Code enforces). Ordered per-agent `subagent` permission rules let only Ōshō spawn, and only the Shōgi board IDs, so built-in/general agents are not a bypass around Fuhyō or the other ownership boundaries.
+Keep OpenCode V2's default `experimental.subagent_depth` of `1`. Delegation is single-level: Kakugyō returns a dispatch plan and Ōshō performs every spawn, so no subagent ever launches another. Ordered per-agent `subagent` permission rules let only Ōshō spawn, and only the Shōgi board IDs, so built-in/general agents are not a bypass around Fuhyō or the other ownership boundaries.
 
 For TencentDB memory, map each Shogi agent to its own Tencent `agent_id`. Leave an agent unmapped rather than using a shared fallback unless shared memory identity is explicitly intended.
 
@@ -196,23 +194,6 @@ cp source_env.example source_env   # then replace every placeholder value
 ```
 
 `source_env` holds real secrets; it is untracked and git-ignored. Keys previously committed in `source_env` remain in git history; rotate them. History scrubbing is a separate owner step.
-
-### Claude Code
-
-`system.md` is the global contract; point `~/.claude/CLAUDE.md` at it and the agent files at `~/.claude/agents` as you would for the other hosts.
-
-The Ōtsumi Claude Code mod lives at [`claude_plugins/otsumi`](claude_plugins/otsumi/). Load it for one session with `claude --plugin-dir claude_plugins/otsumi`, or for every session by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS`. It currently ports response gadgets and RPG dice; the mode router is not yet ported.
-
-Ambient gadgets are controlled by `OTSUMI_GADGETS_MODE`:
-
-- unset, empty, or `dev` → ambient gadgets on (default);
-- any other value, such as `off`, `chatbot`, or `gamemaster` → ambient gadgets suppressed.
-
-Manual `/gadget` and `otsumi_rng` are unaffected by this switch.
-
-Claude Code's main thread is not `osho`: it runs the host's default agent with `system.md` as instructions. The board's controller only runs as the main thread if you start Claude Code with `osho` as the main agent.
-
-The read-only agents' `disallowedTools` denylist covers the built-in mutation, messaging, scheduling, and publishing tools; MCP-connector write tools are not covered by it.
 
 ### Copilot
 
@@ -240,8 +221,8 @@ Use `/mode gamemaster` to activate the 3 RPG skill families. Start with `/10-rpg
 
 Persistent RPG state uses `events.md`, `mechanics.md`, `state.md`, `chronicle.md`, `recap.md` and character sheets in a chosen session directory, written through ordinary authorized host file tools. Random rolls must be backed by actual player die faces or a genuine pre-existing native host RNG; no assistant-generated pseudo-result masquerades as dice. A character's progression across runs lives in a canonical record (`CharacterProgression/<character>/` by default) managed by `10-rpg-progression`: runs import from it, and it changes only at the end of a run, through a debrief whose changes the player approves. Existing unrelated repository plugins and scripts are not prerequisites for RPG rules or journals.
 
-### RPG dice plugin (OpenCode V2 + Claude Code)
+### RPG dice plugin (OpenCode V2)
 
-`plugins/rpg-dice-v2` is a **native OpenCode 2 local plugin** that exposes `rpg_dice` only in the `gamemaster` mode via the existing `mode-router-v2` policy. Claude Code uses the same host-free core through `claude_plugins/otsumi/hooks/rpg-dice.ts` in the existing Claude plugin; no MCP server runs. All game decisions and persistent state remain agent-driven and Markdown-only. See [plugin documentation](plugins/rpg-dice-v2/README.md).
+`plugins/rpg-dice-v2` is a **native OpenCode 2 local plugin** that exposes `rpg_dice` only in the `gamemaster` mode via the existing `mode-router-v2` policy. Its authoritative dice source is `plugins/rpg-dice-v2/lib/rpg-dice.js`, with the TypeScript declaration retained at `plugins/rpg-dice-v2/lib/rpg-dice.d.ts`; no MCP server runs. All game decisions and persistent state remain agent-driven and Markdown-only. See [plugin documentation](plugins/rpg-dice-v2/README.md).
 
 For Shadowrun tables consult the [layout-verified extraction and audit](skills/11-shadowrun-rules/references/table-audit.md). The 2025 Cypher SRD's **entire supplied upstream Markdown corpus is embedded**; use the [local catalog index](skills/12-cyphersystem-rules/references/csrd-2025/CONTENT-INDEX.md) to retrieve any source option offline.

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { modelRef, modelKey, settings } from "../src/config.js"
 import { harness, limits, sol, terra, backupModel } from "./fixtures.js"
 
-const plan = JSON.parse(await readFile(new URL("../examples/opencode.json", import.meta.url), "utf8"))
+const plan = JSON.parse(await readFile(new URL("../examples/opencode-legacy.json", import.meta.url), "utf8"))
 const backup = modelKey(backupModel)
 const errorOnly = { fallback: backup }
 const threshold = { meter: "codex", switchAt: 80, resumeAt: 70 }
@@ -196,7 +196,9 @@ test("changing the native agent primary while on fallback recovers to its new co
 test("empty configuration and explicit null fallback leave OpenCode in control", async () => {
   assert.equal(settings().agents.size + settings().legacy.size, 0)
   const h = await harness(route({ kinsho: { fallback: null }, other: null }))
-  assert.deepEqual(Object.keys(h.hooks), [])
+  await h.prompt(); await h.tool()
+  assert.deepEqual(h.changes, [])
+  assert.ok(h.commands.has("quota-switch"))
   assert.equal(h.reads, 0)
 })
 

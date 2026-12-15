@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process"
 import { tmpdir } from "node:os"
 import { MeterError } from "./sources.js"
+import { accountFingerprint } from "./account.js"
+import { nextMonth } from "./accrual.js"
 
 // Only a control message is sent on stdin. The CLI owns its login and performs the lookup.
-export function readClaudeLimits({ timeoutMs = 15000, signal, run = execFile } = {}) {
+function readClaudeUsage({ timeoutMs = 15000, signal, run = execFile } = {}) {
   const requestID = "quota-switch-usage"
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
     "--verbose", "--safe-mode", "--no-session-persistence"]
@@ -76,4 +78,78 @@ export function readClaudeBucket(response, scope, now) {
     sample.scopedRows = scopedRows
   }
   return sample
+}
+
+// The documented auth-status command owns credentials; only the identity fingerprint
+// accompanies the usage sample. Check both sides of the probe to reject login races.
+async function claudeAccount({ timeoutMs = 15000, signal, run = execFile } = {}) {
+  return new Promise(resolve => {
+    run("claude", ["auth", "status"], { cwd: tmpdir(), encoding: "utf8", timeout: timeoutMs,
+      signal, maxBuffer: 128 * 1024, windowsHide: true, shell: false }, (error, stdout) => {
+      if (error) return resolve(null)
+      try { resolve(accountFingerprint("claude", JSON.parse(stdout))) }
+      catch { resolve(null) }
+    })
+  })
+}
+export async function readClaudeLimits(options = {}) {
+  if (!options.identify) return readClaudeUsage(options)
+  const before = await claudeAccount(options)
+  const result = await readClaudeUsage(options)
+  const after = await claudeAccount(options)
+  if (before !== after) throw new MeterError("Claude account changed during quota lookup; retry the reading.")
+  return { ...result, quotaAccount: before }
+}
+
+function minorMoney(value, currency, exponent) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 ||
+      !Number.isInteger(exponent) || exponent < 0 || exponent > 6 || currency !== "USD") return null
+  return value / 10 ** exponent
+}
+function spendPair(spend, extra) {
+  if (spend?.enabled === true) {
+    const used = minorMoney(spend.used?.amount_minor, spend.used?.currency, spend.used?.exponent)
+    const limit = minorMoney(spend.limit?.amount_minor, spend.limit?.currency, spend.limit?.exponent)
+    if (used !== null && limit !== null) return { used, limit, reset: spend.resets_at ?? extra?.resets_at }
+  }
+  if (extra?.is_enabled === true) {
+    const used = minorMoney(extra.used_credits, extra.currency, extra.decimal_places)
+    const limit = minorMoney(extra.monthly_limit, extra.currency, extra.decimal_places)
+    if (used !== null && limit !== null) return { used, limit, reset: extra.resets_at }
+  }
+  return null
+}
+
+// Account-level spend, never session.total_cost_usd. Structured monetary amounts
+// take precedence; extra_usage is the legacy minor-unit representation.
+export function readClaudeMonthly(response, now) {
+  const raw = response?.rate_limits
+  if (response?.rate_limits_available !== true || !raw) return null
+  const pair = spendPair(raw.spend, raw.extra_usage)
+  if (!pair) return null
+  const resetAt = pair.reset == null ? nextMonth(now)
+    : typeof pair.reset === "number" ? pair.reset * 1000 : Date.parse(pair.reset)
+  if (!Number.isFinite(resetAt) || resetAt <= now || resetAt > 8640000000000000) return null
+  return { used: pair.limit === 0 ? 100 : pair.used * 100 / pair.limit, resetAt,
+    money: { used: pair.used, limit: pair.limit, currency: "USD" }, zeroLimit: pair.limit === 0 }
+}
+
+export function readClaudeSubscription(response, scope, now) {
+  if (response?.rate_limits_available !== true || !response.rate_limits) return { unavailable: true, declared: [] }
+  const raw = response.rate_limits
+  const entries = Array.isArray(raw.limits) ? raw.limits : []
+  const declared = []
+  if (raw.five_hour != null || entries.some(r => r?.kind === "session" && r.is_active !== false)) declared.push("fiveHour")
+  if (raw.seven_day != null || entries.some(r => r?.kind === "weekly_all" && r.is_active !== false)) declared.push("weekly")
+  // Personal plans may expose optional paid overage too. Rolling quotas win if
+  // actually reported; malformed rolling data must not silently become dollars.
+  if (declared.length) return { ...readClaudeBucket(response, scope, now), declared, subscription: "session" }
+  // An account explicitly reporting a personal seat plan with missing time windows
+  // is not proof of a spend-only subscription; credits may just be paid overage.
+  const plan = String(response.subscription_type ?? "").toLowerCase()
+  if (["pro", "max", "ultra"].includes(plan)) return { unavailable: true, declared: [], subscription: "session" }
+  const monthly = readClaudeMonthly(response, now)
+  if (monthly) return { monthly, declared: ["monthly"], subscription: "dollars",
+    reached: monthly.zeroLimit || raw.extra_usage?.spend_limit_reached === true }
+  return { unavailable: true, declared: [], subscription: null }
 }

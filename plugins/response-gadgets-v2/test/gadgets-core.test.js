@@ -1,4 +1,4 @@
-// Host-free core tests, run under Node: node --test claude_plugins/otsumi/core/test/*.js
+// Host-free core tests, run under Node: node --test plugins/response-gadgets-v2/test/gadgets-core.test.js
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
@@ -14,13 +14,10 @@ import {
   isControlTurn,
   newTurnState,
   selectGadgets,
-} from "../gadgets.js"
-import { ConfigStore, normalizeConfig, parseSimpleYaml } from "../gadgets-config.js"
+} from "../lib/core/gadgets.js"
+import { ConfigStore, normalizeConfig, parseSimpleYaml } from "../lib/core/gadgets-config.js"
 
-const CHECKED_IN = new URL(
-  "../../../../plugins/response-gadgets-v2/config.yml",
-  import.meta.url,
-)
+const CHECKED_IN = new URL("../config.yml", import.meta.url)
 
 function memoryFs(files) {
   let clock = 1

@@ -1,8 +1,8 @@
 {
   "name": "opencode-quota-switch",
-  "version": "0.5.0",
+  "version": "0.8.0",
   "private": true,
-  "description": "Per-agent model failover and recovery for OpenCode v2",
+  "description": "Subscription-aware calendar budgets, automatic model failover and forced model routing for OpenCode v2",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -10,12 +10,20 @@
     "./tui": "./tui.js",
     "./gui-experimental": "./status-client.cjs"
   },
-  "peerDependencies": { "@opentui/solid": ">=0.6.6" },
-  "peerDependenciesMeta": { "@opentui/solid": { "optional": true } },
+  "peerDependencies": {
+    "@opentui/solid": ">=0.6.6"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/solid": {
+      "optional": true
+    }
+  },
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:opencode": "node test/opencode-smoke.js && node test/opencode-smoke.js --budgets",
     "quota": "node quota-status.js"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

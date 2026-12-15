@@ -56,26 +56,31 @@
           "claude-agent": {
             "meter": "claude",
             "switchAt": 85,
-            "windows": {
-              "weekly": {
-                "switchAt": 90
-              }
-            },
             "modelScopes": {
               "opus": "Opus",
               "sonnet": "Sonnet"
-            }
+            },
+            "workingDays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
           },
           "openai": {
             "meter": "codex",
             "switchAt": 85,
-            "windows": {
-              "weekly": {
-                "switchAt": 90
-              }
-            }
+            "workingDays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
           }
         },
+        "lastResort": null,
         "agents": {
           "osho": {
             "fallback": "claude-agent/sonnet#medium"

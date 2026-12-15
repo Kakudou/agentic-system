@@ -101,6 +101,8 @@ export function settings(options = {}) {
     object(raw, "agent route")
     return {
       fallback: modelRef(raw.fallback),
+      lastResort: (raw.lastResort === undefined ? options.lastResort : raw.lastResort) == null ? null
+        : modelRef(raw.lastResort === undefined ? options.lastResort : raw.lastResort),
       threshold: quotaRule(raw.threshold, meters, legacy),
       onUnknown: choice(raw.onUnknown ?? options.onUnknown ?? "keep"),
       recheckMs: 1000 * numeric(raw.recheckSeconds ?? recheck, 1, 86400, "recheckSeconds"),
@@ -139,7 +141,52 @@ export function settings(options = {}) {
     if (raw.resumeAt !== undefined || Object.values(raw.windows ?? {}).some(w => w?.resumeAt !== undefined)) {
       throw new Error("Provider budgets recover at reset. Remove resumeAt from the budget.")
     }
-    const normal = quotaRule(raw, meters, false)
+    const { daily, ...windows } = object(raw.windows ?? {}, "budget.windows")
+    // The automatic policy is the default even for a fixed daily allocation.
+    // 0.6's independent daily ledger can be retained explicitly during migration.
+    if (raw.legacySession !== undefined && typeof raw.legacySession !== "boolean") {
+      throw new Error("legacySession must be true or false")
+    }
+    const legacyBudget = raw.legacySession === true
+    let normal
+    if (legacyBudget) {
+      normal = quotaRule({ ...raw, windows }, meters, false)
+      if (daily != null) {
+        object(daily, "budget.windows.daily")
+        if (!normal.rules.weekly) throw new Error("Daily quota requires an enabled weekly window")
+        if (Object.keys(daily).some(key => key !== "switchAt") || daily.switchAt === undefined) {
+          throw new Error("Daily quota requires windows.daily.switchAt (percentage of weekly quota)")
+        }
+        normal.dailyAt = numeric(daily.switchAt, 1, 100, "daily.switchAt")
+        normal.resetKey += "/daily/" + normal.dailyAt
+      }
+    } else {
+      if (Object.keys(windows).some(k => !["fiveHour","weekly","monthly"].includes(k))) throw new Error("Unknown quota window")
+      const common = numeric(raw.switchAt ?? 85, 1, 100, "switchAt")
+      const rules = {}
+      for (const name of ["fiveHour","weekly","monthly"]) {
+        if (windows[name] === null) continue
+        const override = object(windows[name] ?? {}, name)
+        if (Object.keys(override).some(k => k !== "switchAt")) throw new Error("Invalid " + name + " override")
+        rules[name] = { switchAt: numeric(override.switchAt ?? common, 1, 100, name + ".switchAt") }
+      }
+      if (!rules.weekly && !rules.monthly && daily !== null) throw new Error("Daily quota requires an enabled weekly or monthly window")
+      if (!Object.keys(rules).length) throw new Error("Enable at least one quota window")
+      let pacing = null
+      if (daily !== null) {
+        const rule = object(daily ?? {}, "budget.windows.daily")
+        if (Object.keys(rule).some(k => !["switchAt","rollover","workingDays"].includes(k))) throw new Error("Invalid daily override")
+        if (rule.rollover !== undefined && rule.rollover !== true) throw new Error("Automatic daily quotas require rollover:true; use legacySession for independent daily caps")
+        const days = rule.workingDays ?? raw.workingDays ?? [1,2,3,4,5]
+        if (!Array.isArray(days) || !days.length || new Set(days).size !== days.length ||
+            days.some(d => !Number.isInteger(d) || d < 1 || d > 7)) throw new Error("workingDays must contain unique ISO weekday numbers 1 through 7")
+        const switchAt = rule.switchAt ?? "auto"
+        pacing = { switchAt: switchAt === "auto" ? switchAt : numeric(switchAt, 1e-6, 100, "daily.switchAt"),
+          workingDays: [...days].sort((a,b) => a-b) }
+      }
+      normal = { meter: raw.meter, auto: true, provider, rules, pacing,
+        resetKey: "quota-auto/" + encodeURIComponent(JSON.stringify([provider, raw.meter, rules, pacing])) }
+    }
     const scopes = new Map()
     for (const [model, name] of Object.entries(object(raw.modelScopes ?? {}, "modelScopes"))) {
       if (meter.type !== "claude" || !normal.rules.weekly || typeof name !== "string" || !name.trim()) {
@@ -160,6 +207,15 @@ export function settings(options = {}) {
   }
   if (budgets.size && [...agents.values()].some(a => !budgets.has(a.fallback.providerID))) {
     throw new Error("Each fallback provider must have a budget")
+  }
+  if (options.lastResort != null) modelRef(options.lastResort)
+  if (!budgets.size && (options.lastResort != null || [...agents.values()].some(a => a.lastResort))) {
+    throw new Error("lastResort requires provider budgets")
+  }
+  for (const agent of agents.values()) {
+    if (agent.lastResort && budgets.has(agent.lastResort.providerID)) {
+      throw new Error("lastResort must use a provider outside the configured budgets")
+    }
   }
   // `reserveMinutes` belonged to a removed feature. It is accepted and ignored, without validation.
   return { agents, legacy, meters, budgets,

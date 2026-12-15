@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 const mode = process.argv[2]
+if (mode === "auth") {
+  assert.equal(process.argv[3],"status")
+  console.log(JSON.stringify({loggedIn:true,authMethod:"claude.ai",email:"fixture@example.test",orgId:"fixture-org"}))
+  process.exit(0)
+}
 if (process.env.QUOTA_CLAUDE_FIXTURE && mode !== "-p") process.exit(1)
 let payload = ""
 for await (const part of process.stdin) payload += part

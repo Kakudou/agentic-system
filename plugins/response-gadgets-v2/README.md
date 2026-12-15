@@ -2,7 +2,7 @@
 
 `kakudou.response-gadgets` independently selects optional response appendices once per eligible user turn. Selection happens in the OpenCode V2 `context` hook, remains stable across continuation requests for that turn, and never removes or rewrites native tool definitions.
 
-Selection, the directive, `/gadget`, `otsumi_rng`, and the configuration store are a host-free core shared with the Claude Code mod: see [`claude_plugins/otsumi`](../../claude_plugins/otsumi/). This plugin keeps the OpenCode V2 adapter (mode-router bridge policy, setup-template suppression, and the `context` request shape).
+Selection, the directive, `/gadget`, `otsumi_rng`, and the configuration store live in the plugin-local host-free core at [`lib/core/`](./lib/core/). The adjacent `gadgets.d.ts` and `gadgets-config.d.ts` declarations are retained. This plugin keeps the OpenCode V2 adapter (mode-router bridge policy, setup-template suppression, and the `context` request shape).
 
 ## Global configuration
 
@@ -49,5 +49,7 @@ When the plugin is disabled for the current session, all command forms return th
 From this directory:
 
 ```sh
-node --test test/*.test.js
+npm test
 ```
+
+The test command discovers all `test/*.test.js` files, including the relocated host-free core suite in `test/gadgets-core.test.js`.

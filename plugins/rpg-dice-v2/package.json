@@ -5,8 +5,6 @@
   "type": "module",
   "exports": "./index.js",
   "scripts": {
-    "generate:core": "node scripts/sync-rpg-dice-core.mjs --write",
-    "check:core": "node scripts/sync-rpg-dice-core.mjs --check",
-    "test": "npm run check:core && node --test test/*.test.js"
+    "test": "node --test test/*.test.js"
   }
 }

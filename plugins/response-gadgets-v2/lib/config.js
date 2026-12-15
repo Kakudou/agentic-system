@@ -4,10 +4,10 @@ import { basename, dirname, resolve } from "node:path"
 import {
   ConfigStore,
   normalizeConfig,
-} from "../../../claude_plugins/otsumi/core/gadgets-config.js"
+} from "./core/gadgets-config.js"
 
-// The validation, refresh, and write logic is the host-free core shared with
-// the Claude Code mod; this file only supplies Node file access and Bun.YAML.
+// The validation, refresh, and write logic lives in the local host-free core;
+// this file only supplies Node file access and Bun.YAML.
 
 export { normalizeConfig }
 

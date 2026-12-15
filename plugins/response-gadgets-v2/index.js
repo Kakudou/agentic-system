@@ -14,10 +14,10 @@ import {
   rememberTurn,
   selectGadgets,
   weightedSelection,
-} from "../../claude_plugins/otsumi/core/gadgets.js"
+} from "./lib/core/gadgets.js"
 
-// Selection, directive, command, and at-most-once logic is the host-free core
-// shared with the Claude Code mod. This file keeps only the OpenCode V2
+// Selection, directive, command, and at-most-once logic lives in the local
+// host-free core. This file keeps only the OpenCode V2
 // adapter: mode-router bridge policy, setup-template suppression, and the
 // `context` request shape.
 export { weightedSelection }

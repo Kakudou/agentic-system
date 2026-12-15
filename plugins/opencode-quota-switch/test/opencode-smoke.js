@@ -87,7 +87,7 @@ try {
   })
   const project = {
     model: "quota-primary/demo",
-    agents: { build: { model: "quota-primary/demo" } },
+    agents: { build: { model: "quota-primary/demo" }, quota_child: { mode: "subagent", model: "quota-primary/demo" } },
     providers: { "quota-primary": provider("primary"), "quota-backup": provider("backup") },
     plugins: [{ package: fileURLToPath(new URL("../", import.meta.url)), options: {
       agents: { build: { fallback: "quota-backup/demo", threshold: { meter: "codex", switchAt: 80 },
@@ -98,7 +98,7 @@ try {
   // reserveMinutes belongs to a removed feature. It stays here to prove the host accepts and ignores it.
   if (dual) project.plugins[0].options = {
     defaultAgent: "build", agents: {build: {fallback: "quota-backup/demo"}},
-    budgets: { "quota-primary": {meter:"codex", switchAt:85}, "quota-backup":{meter:"claude", switchAt:85} },
+    budgets: { "quota-primary": {meter:"codex", switchAt:85, legacySession:true}, "quota-backup":{meter:"claude", switchAt:85, legacySession:true} },
     pollSeconds:1, recheckSeconds:1, reserveMinutes:1, timeoutSeconds:5,
   }
   await writeFile(join(dir, "opencode.json"), JSON.stringify(project))
@@ -252,6 +252,31 @@ try {
   }
   if (dual) await testBudgets()
   else await testLegacy()
+
+  // Real child sessions (with no quota policy) must use the forced provider on
+  // their first admitted prompt, and send an actual model call there.
+  const parent = await session("Forced parent")
+  const parentID = decodeURIComponent(parent.slice("session/".length))
+  const before = primaryAttempts + backupAttempts
+  await api(parent + "/command", { name: "quota-switch", text: "quota-backup/demo" })
+  assert.equal((await api(parent)).model?.providerID, "quota-backup")
+  assert.equal(primaryAttempts + backupAttempts, before, "switch does not launch work")
+  const childInfo = await api("session", { parentID, title: "Forced child", agent: "quota_child",
+    model: { providerID: "quota-primary", id: "demo" } })
+  const childPath = "session/" + encodeURIComponent(childInfo.id)
+  const oldBackup = backupAttempts
+  await api(childPath + "/prompt", { text: "Reply with one sentence." })
+  await api("experimental/" + childPath + "/wait", {})
+  assert.equal((await api(childPath)).model?.providerID, "quota-backup")
+  assert.ok(backupAttempts > oldBackup, "child's primary request reaches the forced provider")
+  const childMessages = await api(childPath + "/message")
+  assert.ok(childMessages.some(m => m.type === "assistant" && m.model?.providerID === "quota-backup" &&
+    m.content?.some(part => part.type === "text" && part.text.includes("Recovered on backup."))))
+  await api(parent + "/command", { name: "quota-pause", text: "" })
+  await api(childPath + "/prompt", { text: "Verify restored native selection.", resume: false })
+  assert.equal((await api(childPath)).model?.providerID, "quota-primary")
+  assert.equal((await api(parent)).model?.providerID, "quota-primary")
+  console.log("Forced-routing smoke passed for a child session and native restoration.")
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) {
     child.kill()

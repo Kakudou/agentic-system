@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rollDice } from '../generated/rpg-dice.js'
+import { rollDice } from '../lib/rpg-dice.js'
 import { authorizeRoll } from '../index.js'
 
 const testDraw = n => n - 1

@@ -4,12 +4,17 @@ import { availabilityFailure, retryAfter } from "./failures.js"
 import { formatQuotaStatus, formatPausedStatus } from "./status.js"
 import { budgetRecovery } from "./budget-recovery.js"
 import { Stale } from "./control.js"
+import { MeterError } from "./sources.js"
+import { pct, signed, money } from "./accrual.js"
 
 const prefix = "[quota-switch] "
 const hint = " Use /quota-refresh after an external reset, or /quota-pause to bypass plugin limits."
 const sessionKey = id => "budget-session/" + id
 const outagePrefix = "budget-outage/"
 const cooldownKey = model => outagePrefix + modelKey(model)
+const autoOutagePrefix = "budget-auto-outage/"
+const autoCooldownKey = (model, reading) => reading?.account && reading?.subscription
+  ? autoOutagePrefix + encodeURIComponent(JSON.stringify([modelKey(model), reading.account, reading.subscription])) : null
 const deadlineText = until => until ? " until " + new Date(until).toISOString() : ""
 
 function unavailable(blockers) {
@@ -21,8 +26,22 @@ function unavailable(blockers) {
   }
 }
 
-export async function budgetRouter(ctx, { config, meter, now, log, serialize, signal, setTimer, clearTimer, notify, control }) {
+export async function budgetRouter(ctx, { config, meter, now, log, serialize, signal, setTimer, clearTimer, notify, control, forced }) {
   const quota = meter.evaluate
+  const candidatesOf = r => [r.primary, r.fallback, r.lastResort].filter(Boolean)
+  const isCandidate = (r, model) => candidatesOf(r).some(candidate => modelKey(candidate) === modelKey(model))
+  const lastResortKeys = new Set([...config.agents.values()].map(policy => modelKey(policy.lastResort)).filter(Boolean))
+  const guardedModel = model => config.budgets.has(model?.providerID) || lastResortKeys.has(modelKey(model))
+  const dispatchedAccounts = new Map()
+  const dispatchKey = (sessionID, model) => JSON.stringify([sessionID, modelKey(model)])
+  const rememberDispatch = (sessionID, model, admission) => {
+    if (!admission.automatic || !admission.account) return
+    const key = dispatchKey(sessionID, model)
+    dispatchedAccounts.delete(key)
+    dispatchedAccounts.set(key, { account: admission.account, subscription: admission.subscription })
+    if (dispatchedAccounts.size > 4096) dispatchedAccounts.delete(dispatchedAccounts.keys().next().value)
+  }
+  signal.addEventListener("abort", () => dispatchedAccounts.clear(), {once:true})
   const recovery = budgetRecovery(ctx, { config, now, setTimer, clearTimer, signal, run: wake, log, control })
   function applicableRules(model, budget, base) {
     const rules = [base]
@@ -40,15 +59,20 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     const budget = config.budgets.get(model.providerID)
     if (!budget) return { ok: false, reason: "no subscription budget configured" }
     const rules = applicableRules(model, budget, budget.normal)
-    const known = (await Promise.all(rules.map(r => ctx.storage.get(r.resetKey)))).filter(hold => hold?.until > now())
-    if (known.length) return unavailable(known)
+    const known = budget.normal.auto ? [] :
+      (await Promise.all(rules.map(r => ctx.storage.get(r.resetKey)))).filter(hold => hold?.until > now())
+    if (!budget.normal.auto && known.length) return unavailable(known)
     const readings = await Promise.all(rules.map(rule => quota(rule, freshSince, { readOnly, guard: op?.check })))
     const blocked = readings.filter(reading => reading.state !== "low")
-    if (!blocked.length) return { ok: true }
-    return unavailable(blocked.map(r => ({ reason: r.reason, until: r.hold?.until })))
+    const identity = budget.normal.auto ? { account: readings[0].account, subscription: readings[0].subscription, automatic: true } : {}
+    if (budget.normal.auto && readings.some(r => r.account !== identity.account || r.subscription !== identity.subscription)) {
+      return { ok: false, reason: "Account or subscription changed during quota evaluation", ...identity }
+    }
+    if (!blocked.length) return { ok: true, ...identity }
+    return { ...unavailable(blocked.map(r => ({ reason: r.reason, until: r.hold?.until }))), ...identity }
   }
 
-  async function eligible(model, catalog, freshSince, readOnly, op) {
+  async function eligible(model, catalog, freshSince, readOnly, op, unmetered = false) {
     const info = catalog.find(m => m.enabled !== false && modelKey(m) === modelKey(model))
     if (!info) {
       return { ok: false, reason: "model unavailable in OpenCode" }
@@ -57,9 +81,17 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         !info.variants.some(v => (v?.id ?? v) === model.variant)) {
       return { ok: false, reason: "effort " + model.variant + " unavailable in OpenCode" }
     }
+    const automatic = config.budgets.get(model.providerID)?.normal.auto
+    if (automatic) {
+      const reading = await quotaFor(model, freshSince, readOnly, op)
+      if (!reading.ok) return reading
+      const key = autoCooldownKey(model, reading)
+      const cooldown = key && await ctx.storage.get(key)
+      return cooldown?.until > now() ? { ...unavailable([cooldown]), automatic: true } : reading
+    }
     const cooldown = await ctx.storage.get(cooldownKey(model))
     if (cooldown?.until > now()) return unavailable([cooldown])
-    return quotaFor(model, freshSince, readOnly, op)
+    return unmetered ? { ok: true } : quotaFor(model, freshSince, readOnly, op)
   }
 
   async function route(id, session) {
@@ -74,13 +106,16 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     const primary = modelRef(native)
     const current = session.model ? modelRef(session.model) : null
     const fallback = policy.fallback
+    const lastResort = policy.lastResort
     if (modelKey(primary) === modelKey(fallback)) throw new Error(prefix + agent + " needs a distinct fallback.")
-    const previousRoute = !saved && current && ![modelKey(primary), modelKey(fallback)].includes(modelKey(current))
+    if (lastResort && modelKey(primary) === modelKey(lastResort)) throw new Error(prefix + agent + " needs a distinct lastResort.")
+    const candidateKeys = [primary, fallback, lastResort].filter(Boolean).map(modelKey)
+    const previousRoute = !saved && current && !candidateKeys.includes(modelKey(current))
       ? await ctx.storage.get("session/" + id) : null
-    const managed = !current || [modelKey(primary), modelKey(fallback)].includes(modelKey(current)) ||
+    const managed = !current || candidateKeys.includes(modelKey(current)) ||
       (previousRoute?.agent === agent && same(previousRoute.fallback, current)) ||
       (saved && same(current, saved.selected))
-    return { id, agent, policy, primary, fallback, current, managed, saved, previousRoute,
+    return { id, agent, policy, primary, fallback, lastResort, current, managed, saved, previousRoute,
       sessionDirectory: session.location?.directory }
   }
 
@@ -113,11 +148,24 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     if (first.ok) return { model: r.primary, checkAt: 0 }
     const backup = await eligible(r.fallback, catalog, freshSince, false, op)
     const later = now() + r.policy.recheckMs
-    const primaryCheck = first.until || later
+    // Account switches, new telemetry and resized policies may make a held provider
+    // usable before its original reset. Recheck automatic providers at poll cadence.
+    const check = (admission, model) => {
+      const due = admission.until || later
+      return config.budgets.get(model.providerID)?.normal.auto ? Math.min(due, now() + config.pollMs) : due
+    }
+    const primaryCheck = check(first, r.primary)
     if (backup.ok) return { model: r.fallback, checkAt: primaryCheck }
-    const checkAt = Math.min(primaryCheck, backup.until || later)
-    return { checkAt, reason: r.agent + " blocked. " + modelKey(r.primary) + " — " + first.reason +
-      ". " + modelKey(r.fallback) + " — " + backup.reason + "." + hint }
+    let checkAt = Math.min(primaryCheck, check(backup, r.fallback))
+    let reason = r.agent + " blocked. " + modelKey(r.primary) + " — " + first.reason +
+      ". " + modelKey(r.fallback) + " — " + backup.reason + "."
+    if (r.lastResort) {
+      const last = await eligible(r.lastResort, catalog, freshSince, false, op, true)
+      if (last.ok) return { model: r.lastResort, checkAt }
+      checkAt = Math.min(checkAt, last.until || later)
+      reason += " " + modelKey(r.lastResort) + " — " + last.reason + "."
+    }
+    return { checkAt, reason: reason + hint }
   }
 
   // A passive timer: restore the selection once a hold or cooldown ends. It never creates work.
@@ -125,6 +173,8 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     if (signal.aborted || control.paused) return
     const op = control.op()
     try {
+      await forced.apply(id)
+      op.check()
       return await serialize(sessionKey(id), async () => {
         const watch = await recovery.get(id)
         if (signal.aborted || !watch || watch.due > now()) return
@@ -165,7 +215,7 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     const isClaude = config.meters.get(meterName)?.type === "claude"
     const message = error?.message ?? ""
     if (isClaude && ["provider.unknown", "unknown"].includes(error?.type) &&
-        /(?:you(?:'|’)ve hit your (?:session|weekly|usage) limit|claude code subscription limit reached)/i.test(message)) {
+        /(?:you(?:'|’)ve hit your (?:session|weekly|usage|monthly|individual spend|monthly spend) limit|claude code subscription limit reached)/i.test(message)) {
       return { reason: "Claude subscription limit", safeRetry: false, quota: true }
     }
     const failure = availabilityFailure(error)
@@ -176,7 +226,11 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
   // Each record carries an ID and a quota flag. A merged record is quota-classified only when
   // every still-active contributing failure was.
   async function rememberFailure(r, model, failure, until, op) {
-    const key = cooldownKey(model)
+    const budget = config.budgets.get(model.providerID)
+    const key = budget?.normal.auto
+      ? autoCooldownKey(model, dispatchedAccounts.get(dispatchKey(r.id, model)) ??
+        await quota(budget.normal, 0, { readOnly: true })) : cooldownKey(model)
+    if (!key) return // Missing identity is already an unknown quota; never persist an unbound failure.
     await serialize(key, async () => {
       const old = await ctx.storage.get(key)
       const active = old?.until > now()
@@ -186,7 +240,7 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         quota: Boolean(failure.quota) && (!active || old.quota === true) })
     })
     // Independent failures can arrive before the quota CLI refreshes. Keep both sources of evidence.
-    if (failure.quota) await quotaFor(model, now(), false, op)
+    if (failure.quota && config.budgets.has(model.providerID)) await quotaFor(model, now(), false, op)
   }
 
   // ----- control: refresh, observation and resume -----
@@ -210,14 +264,23 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
     if (ctx.storage.scan) {
       const keys = []
       let after
-      do {
-        const page = await ctx.storage.scan({ prefix: outagePrefix, after, limit: 100 })
-        keys.push(...page.entries.map(e => e.key))
-        after = page.next
-      } while (after && !signal.aborted)
+      for (const prefix of [outagePrefix, autoOutagePrefix]) {
+        after = undefined
+        do {
+          const page = await ctx.storage.scan({ prefix, after, limit: 100 })
+          keys.push(...page.entries.map(e => e.key))
+          after = page.next
+        } while (after && !signal.aborted)
+      }
       return keys
     }
-    return (await knownModels()).map(cooldownKey)
+    const keys = []
+    for (const model of await knownModels()) {
+      const budget = config.budgets.get(model.providerID)
+      const key = budget.normal.auto ? autoCooldownKey(model, await meter.inspect(budget.normal)) : cooldownKey(model)
+      if (key) keys.push(key)
+    }
+    return [...new Set([...keys, ...[...lastResortKeys].map(key => outagePrefix + key)])]
   }
   async function observeCooldowns() {
     const observed = new Map()
@@ -230,8 +293,10 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
   function describe(decisions) {
     const states = []
     for (const [provider, budget] of config.budgets) {
-      const state = decisions.get(budget.normal.resetKey)?.state
-      states.push(provider + " " + (state === "low" ? "below cutoff" : state === "high" ? "blocked" : "unavailable"))
+      const decision = decisions.get(budget.normal.resetKey)
+      const state = decision?.state
+      states.push(provider + (decision?.automatic && decision.subscription ? " (" + decision.subscription + ")" : "") +
+        " " + (state === "low" ? "below cutoff" : state === "high" ? "blocked" : "unavailable"))
     }
     return states.join(" · ")
   }
@@ -259,11 +324,15 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         const current = await ctx.storage.get(key)
         // Outages, ambiguous records and anything written after the evidence reading started stay.
         if (!current || !seen.id || current.id !== seen.id || current.quota !== true) return
-        const model = modelRef(key.slice(outagePrefix.length))
+        let model, account, subscription
+        if (key.startsWith(autoOutagePrefix)) {
+          try { [model, account, subscription] = JSON.parse(decodeURIComponent(key.slice(autoOutagePrefix.length))); model = modelRef(model) }
+          catch { return }
+        } else model = modelRef(key.slice(outagePrefix.length))
         const budget = config.budgets.get(model.providerID)
-        if (!budget) return
+        if (!budget || Boolean(budget.normal.auto) !== Boolean(account)) return
         const states = await Promise.all(applicableRules(model, budget, budget.normal).map(evaluateRule))
-        if (!states.every(s => s.state === "low")) return
+        if (!states.every(s => s.state === "low" && (!account || s.account === account && s.subscription === subscription))) return
         op.check()
         await ctx.storage.remove(key)
         counts.cooldowns++
@@ -284,30 +353,89 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
   }
 
   const thresholds = () => [...config.budgets.values()].map(budget => budget.normal)
+  const automatic = () => thresholds().some(t => t.auto)
+  const showAvailable = report => {
+    const row = report.windows.find(w => w.automaticDaily && w.pacing)
+    if (!row) return "allowance unavailable"
+    const amount = row.pacing.available
+    return pct(amount) + (row.money ? " (" + money(row.money.limit * amount / 100) + ")" : "")
+  }
+  async function resize(input, op) {
+    const words = String(input ?? "").trim().split(/\s+/).filter(Boolean)
+    const candidates = [...config.budgets].filter(([, b]) => b.normal.auto && b.normal.pacing)
+    const names = candidates.map(([provider]) => provider)
+    const help = "Usage: /quota-resize <provider> +5%|-10%|reset; /quota-resize reset; /quota-resize. Providers: " + names.join(", ")
+    if (!words.length) {
+      const reports = await Promise.all(candidates.map(async ([provider, b]) => {
+        const report = await meter.inspect(b.normal)
+        const row = report.windows.find(w => w.automaticDaily && w.pacing)
+        return provider + ": " + (row ? signed(row.pacing.adjustment) + " · available " + showAvailable(report) +
+          " · expires " + new Date(row.pacing.adjustmentExpiresAt).toISOString() : "unavailable")
+      }))
+      return { message: reports.join(" · ") || "No automatic daily quotas configured", changed: false }
+    }
+    let targets, delta
+    if (words.length === 1 && words[0] === "reset") { targets = candidates; delta = null }
+    else if (words.length === 2 && names.includes(words[0])) {
+      targets = candidates.filter(([provider]) => provider === words[0])
+      if (words[1] === "reset") delta = null
+      else if (/^[+-](?:\d+(?:\.\d{1,6})?|\.\d{1,6})%$/.test(words[1])) delta = Number(words[1].slice(0,-1))
+      else return { message: help, changed: false }
+      if (delta !== null && (!Number.isFinite(delta) || Math.abs(delta) > 100)) return { message: help, changed: false }
+    } else return { message: help, changed: false }
+    if (control.paused) return { message: "Routing paused; resume before resizing quota.", changed: false }
+    const mark = meter.mark()
+    await meter.force(targets.map(([, b]) => b.normal), mark)
+    op.check()
+    const messages = []
+    let changed = false
+    for (const [provider, b] of targets) {
+      try {
+        const result = await meter.resize(b.normal, delta, op.check)
+        changed ||= result.previous !== result.next
+        messages.push(provider + ": available " + showAvailable(result.before) + " → " + showAvailable(result.after) +
+          " · adjustment " + signed(result.previous) + " → " + signed(result.next) +
+          " · expires " + new Date(result.expiresAt).toISOString() + " · permanent cutoff unchanged" +
+          (result.after.accountChanged ? " · account changed; adjustment saved only for the previous account" : ""))
+      } catch (error) {
+        if (error instanceof Stale) throw error
+        messages.push(provider + ": " + (error instanceof MeterError ? error.message : "Could not save resize"))
+      }
+    }
+    if (words.length === 1 && words[0] === "reset") {
+      const removed = await meter.resetAdjustments(names, op.check)
+      if (removed === null) messages.push("Inactive account adjustments cannot be scanned by this host")
+      else if (removed) { changed = true; messages.push("Additional stored adjustments cleared " + removed) }
+    }
+    return { message: messages.join(" · ") || "No automatic daily quotas configured", changed }
+  }
 
+  await ctx.session.hook("prompt", forced.admission(control.guard((op, { sessionID }) => config.agents.size ? reconcile(sessionID, op) : null)))
+  await ctx.tool.hook("execute.after", forced.admission(control.guard((op, { sessionID }) => config.agents.size ? reconcile(sessionID, op) : null)))
   if (config.agents.size) {
-    await ctx.session.hook("prompt", control.guard((op, { sessionID }) => reconcile(sessionID, op)))
-    await ctx.tool.hook("execute.after", control.guard((op, { sessionID }) => reconcile(sessionID, op)))
     await ctx.session.hook("http.response", control.guard(async (op, { kind, sessionID, model, response }) => {
-      if (kind !== "primary" || !sessionID || !config.budgets.has(model?.providerID) ||
+      if (kind !== "primary" || !sessionID || !guardedModel(model) ||
           !(response.status === 429 || (response.status >= 500 && response.status < 600))) return
       await serialize(sessionKey(sessionID), async () => {
         const r = await route(sessionID)
-        if (!r?.managed || ![modelKey(r.primary), modelKey(r.fallback)].includes(modelKey(model))) return
+        if (!r?.managed || !isCandidate(r, model)) return
         await rememberFailure(r, model, { reason: "HTTP " + response.status, quota: response.status === 429 },
           retryAfter(response.headers.get("retry-after"), now()), op)
       })
     }))
-    await ctx.session.hook("retry", control.guard(async (op, event) => {
+    await ctx.session.hook("retry", forced.retry(control.guard(async (op, event) => {
       if (event.error?.message?.includes(prefix)) { event.decision = { retry: false }; return }
-      if (!event.model || !event.sessionID || !config.budgets.has(event.model.providerID)) return
+      if (!event.model || !event.sessionID || !guardedModel(event.model)) return
       const failure = classify(event.error, event.model)
       if (!failure) return
       await serialize(sessionKey(event.sessionID), async () => {
         const r = await route(event.sessionID)
         if (!r?.managed || (event.agent && r.agent !== event.agent) ||
-            ![modelKey(r.primary), modelKey(r.fallback)].includes(modelKey(event.model))) return
-        const existing = await ctx.storage.get(cooldownKey(event.model))
+            !isCandidate(r, event.model)) return
+        const budget = config.budgets.get(event.model.providerID)
+        const key = budget?.normal.auto ? autoCooldownKey(event.model,
+          dispatchedAccounts.get(dispatchKey(r.id, event.model)) ?? await quota(budget.normal, 0, {readOnly: true})) : cooldownKey(event.model)
+        const existing = key && await ctx.storage.get(key)
         if (!(existing?.until > now())) await rememberFailure(r, event.model, failure, 0, op)
         const next = await choose(r, op)
         if (next.model) await storeSelection(r, next.model, op)
@@ -316,20 +444,23 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         op.check()
         event.decision = retry ? { retry: true, delay: 0 } : { retry: false }
       })
-    }))
+    })))
 
     // Covers tool loops, auxiliary calls, and executions resumed by the host without a new prompt.
     // A cross-provider switch must change the session. The resolve hook can only substitute within one provider.
-    await ctx.session.hook("experimental.model.resolve", control.guard(async (op, event) => {
-      if (!config.budgets.has(event.model?.providerID) || !event.sessionID) return
+    await ctx.session.hook("experimental.model.resolve", forced.dispatch(control.guard(async (op, event) => {
+      if (!guardedModel(event.model) || !event.sessionID) return
       await serialize(sessionKey(event.sessionID), async () => {
         const r = await route(event.sessionID)
         if (!r) return
         const routed = r.managed && (!event.agent || event.agent === r.agent) &&
-          [r.primary, r.fallback].some(model => modelKey(event.model) === modelKey(model))
+          isCandidate(r, event.model)
+        const unmetered = !config.budgets.has(event.model.providerID)
+        // Outside a managed route, an unmetered provider remains entirely the host's responsibility.
+        if (unmetered && !routed) return
         const { data: catalog } = await ctx.model.list()
-        const admission = await eligible(event.model, catalog, 0, false, op)
-        if (admission.ok) return
+        const admission = await eligible(event.model, catalog, 0, false, op, unmetered)
+        if (admission.ok) { op.check(); rememberDispatch(event.sessionID, event.model, admission); return }
         const routeCompaction = event.kind === "compaction" && same(event.model, r.current ?? r.primary)
         if ((event.kind === "primary" || routeCompaction) && routed) {
           const next = await choose(r, op)
@@ -343,6 +474,10 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
           op.check()
           if (next.model.providerID === event.model.providerID) {
             event.model = next.model
+            const selectedAdmission = await eligible(event.model, catalog, 0, true, op)
+            op.check()
+            if (!selectedAdmission.ok) throw new Error(prefix + modelKey(event.model) + " blocked. " + selectedAdmission.reason)
+            rememberDispatch(event.sessionID, event.model, selectedAdmission)
             return
           }
           throw new Error(prefix + "Quota changed before dispatch. Selected " + modelKey(next.model) + " for this session.")
@@ -350,17 +485,21 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         op.check()
         const label = model => modelKey(model) + (model.variant ? "#" + model.variant : "")
         const unmanaged = r.managed ? "" : " This session is on neither " + r.agent + "'s primary (" + label(r.primary) +
-          ") nor its fallback (" + label(r.fallback) + "), so no automatic switch was attempted. " +
-          "Switch to another model with /models, or to the primary or fallback to resume routing."
+          ") nor its fallback (" + label(r.fallback) + ")" + (r.lastResort ? " nor its last resort (" + label(r.lastResort) + ")" : "") +
+          ", so no automatic switch was attempted. " +
+          "Switch to another model with /models, or to the primary or fallback" + (r.lastResort ? " or last resort" : "") + " to resume routing."
         throw new Error(prefix + modelKey(event.model) + " blocked. " + admission.reason + "." + unmanaged + hint)
       })
-    }))
+    })))
     await recovery.restore()
+  } else {
+    await ctx.session.hook("experimental.model.resolve", forced.dispatch())
+    await ctx.session.hook("retry", forced.retry())
   }
 
   return {
     status,
-    thresholds,
+    thresholds, automatic, resize,
     observeCooldowns,
     refresh: refreshState,
     observe,
@@ -371,7 +510,7 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
   async function status({ sessionID, timeZone }) {
     const session = sessionID ? await ctx.session.get({ sessionID }) : null
     const r = session && config.agents.size ? await route(sessionID, session) : null
-    const candidates = r ? [r.primary, r.fallback] : []
+    const candidates = r ? candidatesOf(r) : []
     const rulesFor = (provider, budget) => {
       const rules = new Map([[budget.normal.resetKey, budget.normal]])
       // Include reported family windows on the overview, and model buckets for this agent.
@@ -388,7 +527,7 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         provider, type: budget.type,
         holds: (await Promise.all(rulesFor(provider, budget).map(async rule => ({
           label: rule.codexModel ? (rule.bucketID ?? rule.codexModel) : rule.scope ?? "",
-          until: (await ctx.storage.get(rule.resetKey))?.until,
+          until: rule.auto ? null : (await ctx.storage.get(rule.resetKey))?.until,
         })))).filter(h => h.until > now()),
       })))
       return formatPausedStatus({ since: control.since, holds, timeZone, route: r, session, at: now() })
@@ -399,12 +538,12 @@ export async function budgetRouter(ctx, { config, meter, now, log, serialize, si
         return { ...snapshot, label: rule.codexModel ? (rule.bucketID ?? rule.codexModel) : "",
           scope: rule.scope, holdUntil: hold?.until }
       }))
-      return { provider, type: budget.type, groups }
+      return { provider, type: budget.type, groups, automatic: budget.normal.auto }
     }))
     let availability = []
     if (r?.managed) {
       const { data: catalog } = await ctx.model.list()
-      availability = await Promise.all(candidates.map(model => eligible(model, catalog, 0, true)))
+      availability = await Promise.all(candidates.map(model => eligible(model, catalog, 0, true, undefined, modelKey(model) === modelKey(r.lastResort))))
     }
     return formatQuotaStatus({ meterReports, timeZone, route: r, session, availability, at: now() })
   }

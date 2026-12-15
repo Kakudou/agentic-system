@@ -1,16 +1,13 @@
 // Host-free core of the Ōtsumi response gadgets.
 //
-// Shared by the OpenCode V2 plugin (plugins/response-gadgets-v2) and the
-// Claude Code mod (claude_plugins/otsumi). Keep it free of Node and of any
-// host API: a Claude Code hooks module has no Node, so hosts inject
-// randomness, policy, and file access instead.
+// Local to the OpenCode V2 plugin. Keep it free of Node and of any host API:
+// randomness, policy, and file access are injected instead.
 
 export const RNG_RANGE = 1_000_000
 export const GADGET_SKILL_PREFIX = "97-gadget-"
 export const MAX_TRACKED_TURNS = 5000
 
-// Unbiased integer in [0, n) from the Web Crypto global (Bun, Node, and the
-// Claude Code hooks environment all expose it).
+// Unbiased integer in [0, n) from the Web Crypto global (Bun and Node expose it).
 export function cryptoRandomBelow(n) {
   if (!Number.isInteger(n) || n <= 0 || n > 2 ** 32) {
     throw new Error(`randomBelow: bound must be an integer in (0, 2^32], got ${n}`)

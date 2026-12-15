@@ -14,8 +14,10 @@ import { readCodexLimits } from "../src/codex.js"
 import { modelRef } from "../src/config.js"
 import { harness, limits } from "./fixtures.js"
 
-const plan = JSON.parse(await readFile(new URL("../examples/opencode.json", import.meta.url)))
-const policies = plan.plugins[0].options
+const plan = JSON.parse(await readFile(new URL("../examples/opencode-legacy.json", import.meta.url)))
+const policies = structuredClone(plan.plugins[0].options)
+// Regression suite for the original two-tier policy, with the new optional daily cap disabled.
+for (const budget of Object.values(policies.budgets)) delete budget.windows.daily
 const at = Date.parse("2026-11-23T19:48:00Z")
 const claudeReset = Date.parse("2026-11-23T19:50:00.354Z")
 const codexReset = Date.parse("2026-11-23T20:45:48Z")

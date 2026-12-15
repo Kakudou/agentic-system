@@ -1,5 +1,7 @@
 import { bounded, MeterError, readHttpMeter } from "./sources.js"
 import { readClaudeLimits, readClaudeBucket } from "./claude.js"
+import { dailyUsage, dayStart } from "./daily-quota.js"
+import { normalizeAuto, inspectAuto, adjustmentKey } from "./auto-quota.js"
 
 const windows = new Map([[300, "fiveHour"], [10080, "weekly"]])
 
@@ -71,11 +73,12 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
   // numbers, never timestamps, so a read that started earlier in the same millisecond is still stale.
   let readSeq = 0
   let floor = 0
+  const identified = new Set([...config.budgets.values()].filter(b => b.normal.auto).map(b => config.meters.get(b.normal.meter).type))
   function source(threshold) {
     const meter = config.meters.get(threshold.meter)
     if (meter.type === "http") return { key: "http/" + threshold.meter, load: s => readHttpMeter(meter, fetcher, s) }
     const read = meter.type === "codex" ? readCodex : readClaude
-    return { key: meter.type + "-rpc", load: s => read({ timeoutMs: config.timeoutMs, signal: s }) }
+    return { key: meter.type + "-rpc", load: s => read({ timeoutMs: config.timeoutMs, signal: s, identify: identified.has(meter.type) }) }
   }
   async function sample(key, load, freshSince = 0, after = 0) {
     let entry = sources.get(key)
@@ -106,15 +109,39 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
     }
     return entry
   }
-  async function measure(threshold, freshSince, after = 0) {
+  async function measure(threshold, freshSince, after = 0, { readOnly = true, guard } = {}) {
     const meter = config.meters.get(threshold.meter)
     const { key, load } = source(threshold)
-    const entry = await sample(key, load, freshSince, after)
-    const snapshot = (decision, windows = []) => ({ decision, windows, sampledAt: entry.started })
+    if (threshold.dailyAt !== undefined || threshold.auto && threshold.pacing) freshSince = Math.max(freshSince, dayStart(now()))
+    let entry = await sample(key, load, freshSince, after)
+    // Never reuse yesterday's cached reading for today's admission.
+    if ((threshold.dailyAt !== undefined || threshold.auto && threshold.pacing) && entry.started < dayStart(now())) {
+      entry = await sample(key, load, dayStart(now()), after)
+    }
+    const observedAt = entry.started
+    const observedSeq = entry.seq
+    const snapshot = (decision, windows = []) => ({ decision, windows, sampledAt: observedAt })
+    if (threshold.auto) {
+      if (entry.error) {
+        const reason = typeof entry.error === "string" ? entry.error : "Quota meter unavailable: " + threshold.meter
+        return { ...snapshot({ state: "unknown", reason }), automatic: true, account: null, identityVerified: false }
+      }
+      const value = normalizeAuto(meter, threshold, entry.value, now(), readBucket)
+      const plan = meter.type === "claude" ? entry.value?.subscription_type
+        : entry.value?.rateLimitsByLimitId?.[meter.bucket]?.planType ?? entry.value?.rateLimits?.planType
+      const result = await inspectAuto({ threshold, sample: value, at: now(), observedAt, plan, getAdjustment })
+      for (const row of result.windows) {
+        if (row.resetAt && entry.seq === observedSeq) entry.expires = Math.min(entry.expires, row.resetAt)
+      }
+      return result
+    }
     if (entry.error) {
       const reason = typeof entry.error === "string" ? entry.error : "Quota meter unavailable: " + threshold.meter
       const rows = threshold.scope || threshold.codexModel ? [] : Object.entries(threshold.rules).map(([name, rule]) =>
         ({ name, switchAt: rule.switchAt, used: null, resetAt: null }))
+      if (threshold.dailyAt !== undefined && !threshold.scope && !threshold.codexModel) {
+        rows.push({ name: "daily", switchAt: threshold.dailyAt, used: null, resetAt: dayStart(now()) + 86400000 })
+      }
       return snapshot({ state: "unknown", reason }, rows)
     }
     let value = entry.value
@@ -146,10 +173,36 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
         value[name] = row
       }
     }
+    if (threshold.dailyAt !== undefined) {
+      const dailyRules = {}
+      for (const name of Object.keys(rules).filter(name => name === "weekly" || name.includes(" weekly "))) {
+        const dailyName = name === "weekly" ? "daily" : name + " daily"
+        const ledgerKey = "quota-daily/" + encodeURIComponent(JSON.stringify([
+          threshold.meter, meter.bucket ?? null, threshold.scope ?? null,
+          threshold.bucketID ?? threshold.codexModel ?? null, name,
+        ]))
+        const weekly = value.unavailable ? null : value[name]
+        // Every session sharing this subscription/scope observes the same ledger. A read-only
+        // inspection projects the next value but never commits it or creates a new baseline.
+        const current = await serialize(ledgerKey, async () => {
+          const previous = await storage.get(ledgerKey)
+          const next = dailyUsage(previous, weekly, observedAt)
+          if (next && !readOnly && (!previous || JSON.stringify(previous) !== JSON.stringify(next))) {
+            guard?.()
+            await storage.set(ledgerKey, next)
+          }
+          return next
+        })
+        dailyRules[dailyName] = { switchAt: threshold.dailyAt }
+        if (current) value[dailyName] = { used: current.used, resetAt: dayStart(observedAt) + 86400000 }
+      }
+      rules = { ...rules, ...dailyRules }
+    }
     const rows = Object.entries(rules).map(([name, rule]) => {
       const row = value[name]
-      if (row?.resetAt) entry.expires = Math.min(entry.expires, row.resetAt)
-      return { name, used: row?.used ?? null, resetAt: row?.resetAt ?? null, switchAt: rule.switchAt }
+      if (row?.resetAt && entry.seq === observedSeq) entry.expires = Math.min(entry.expires, row.resetAt)
+      const daily = name === "daily" || name.endsWith(" daily")
+      return { name, used: row?.used ?? null, resetAt: row?.resetAt ?? (daily ? dayStart(observedAt) + 86400000 : null), switchAt: rule.switchAt }
     })
     const plan = meter.type === "claude" ? entry.value?.subscription_type
       : entry.value?.rateLimitsByLimitId?.[meter.bucket]?.planType ?? entry.value?.rateLimits?.planType
@@ -164,12 +217,20 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
   // `guard` throws when the calling operation became stale; it runs before every write.
   async function evaluate(threshold, freshSince = 0, { priorHold, idle = false, onUnknown, readOnly = false, forced, guard } = {}) {
     if (!threshold) return { state: "low", reason: "error-only route" }
+    if (threshold.auto) {
+      // Holds are projections of the current account/period, never durable or reusable
+      // between logins. Polling, resize and reset all re-evaluate the evidence.
+      const result = await measure(threshold, freshSince, forced ?? 0, { readOnly, guard })
+      const decision = result.decision
+      return { ...decision, account: result.account, subscription: result.subscription,
+        automatic: true, ...(decision.state === "high" ? { hold: holdOf(threshold.resetKey, decision) } : {}) }
+    }
     const key = threshold.resetKey
     if (!key) return (await measure(threshold, freshSince, forced ?? 0)).decision
     return serialize(key, async () => {
       const saved = await storage.get(key)
       if (forced !== undefined) {
-        const { decision } = await measure(threshold, 0, forced)
+        const { decision } = await measure(threshold, 0, forced, { readOnly, guard })
         if (decision.state === "high") {
           const hold = holdOf(key, decision)
           if (!readOnly) { guard?.(); await storage.set(key, hold) }
@@ -189,7 +250,7 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
       if (elapsed && idle) {
         return { state: "low", resetElapsed: true, reason: "recorded quota reset reached" }
       }
-      const { decision } = await measure(threshold, Math.max(freshSince, saved?.until ?? 0))
+      const { decision } = await measure(threshold, Math.max(freshSince, saved?.until ?? 0), 0, { readOnly, guard })
       // A prompt racing an idle timer should also resume on schedule if telemetry is offline and policy is "keep".
       if (decision.state === "unknown" && elapsed && onUnknown === "keep") {
         return { state: "low", resetElapsed: true, reason: "recorded quota reset reached" }
@@ -218,5 +279,56 @@ export function quotaReader(config, readCodex, fetcher, now, signal, storage, se
     }
     await Promise.all(Array.from(unique, ([key, load]) => sample(key, load, 0, after)))
   }
-  return { evaluate, inspect: threshold => measure(threshold, 0), mark, invalidate, force }
+  async function getAdjustment(key, at) {
+    return serialize(key, async () => {
+      const saved = await storage.get(key)
+      return saved?.day === dayStart(at) && Number.isFinite(saved.delta) ? saved.delta : 0
+    })
+  }
+  async function resize(threshold, delta, guard) {
+    const before = await measure(threshold, 0)
+    if (!threshold.auto || !threshold.pacing) throw new MeterError("Daily resizing requires automatic calendar pacing.")
+    if (!before.account || !before.subscription) throw new MeterError("Cannot verify active subscription or account.")
+    const key = adjustmentKey(threshold.provider, before.account, before.subscription)
+    const at = now(), day = dayStart(at)
+    const change = await serialize(key, async () => {
+      const saved = await storage.get(key)
+      const previous = saved?.day === day && Number.isFinite(saved.delta) ? saved.delta : 0
+      if (now() >= day + 86400000) throw new MeterError("UTC day changed during resize; retry.")
+      const next = delta === null ? 0 : Number((previous + delta).toFixed(6))
+      if (Math.abs(next) > 100) throw new MeterError("Accumulated adjustment must be between -100% and +100%.")
+      guard?.()
+      if (next === 0) { if (saved) await storage.remove(key) }
+      else if (next !== previous) await storage.set(key, { day, delta: next })
+      return { previous, next, expiresAt: day + 86400000 }
+    })
+    const after = await measure(threshold, 0)
+    return { before, after: after.account === before.account && after.subscription === before.subscription ? after :
+      { windows: [], accountChanged: true }, ...change }
+  }
+  async function resetAdjustments(providers, guard) {
+    if (!storage.scan) return null
+    const keys = []
+    let after
+    do {
+      const page = await storage.scan({ prefix: "quota-resize/", after, limit: 100 })
+      for (const { key } of page.entries) {
+        try {
+          const [provider, account, subscription] = JSON.parse(decodeURIComponent(key.slice("quota-resize/".length)))
+          if (providers.includes(provider) && /^[a-f0-9]{64}$/.test(account) &&
+              ["session","dollars"].includes(subscription)) keys.push(key)
+        } catch { /* Ignore unrelated malformed entries. */ }
+      }
+      after = page.next
+    } while (after && !signal.aborted)
+    let removed = 0
+    for (const key of keys) await serialize(key, async () => {
+      if (!(await storage.get(key))) return
+      guard?.()
+      await storage.remove(key)
+      removed++
+    })
+    return removed
+  }
+  return { evaluate, inspect: threshold => measure(threshold, 0), resize, resetAdjustments, mark, invalidate, force }
 }

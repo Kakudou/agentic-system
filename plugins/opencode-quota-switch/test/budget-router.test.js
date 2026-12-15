@@ -8,8 +8,10 @@ import { readClaudeLimits, readClaudeBucket } from "../src/claude.js"
 import { MeterError } from "../src/sources.js"
 import { harness, limits, epoch } from "./fixtures.js"
 
-const plan = JSON.parse(await readFile(new URL("../examples/opencode.json", import.meta.url)))
-const options = plan.plugins[0].options
+const plan = JSON.parse(await readFile(new URL("../examples/opencode-legacy.json", import.meta.url)))
+const options = structuredClone(plan.plugins[0].options)
+// Regression suite for the original two-tier policy, with the new optional daily cap disabled.
+for (const budget of Object.values(options.budgets)) delete budget.windows.daily
 const m = value => modelRef(value)
 const p = id => m(plan.agents[id].model)
 const f = id => m(options.agents[id].fallback)
@@ -177,9 +179,9 @@ test("both candidates are blocked at dispatch, including backup, restart and aux
   assert.deepEqual([h.reads, h.claudeReads], reads)
   assert.equal(h.probes.length, 0)
 })
-test("the removed reserve commands are not registered and only the three control commands remain", async () => {
+test("the removed reserve commands are not registered and only the four control commands remain", async () => {
   const h = await setup()
-  assert.deepEqual([...h.commands.keys()].sort(), ["quota-pause", "quota-refresh", "quota-resume"])
+  assert.deepEqual([...h.commands.keys()].sort(), ["quota-pause", "quota-refresh", "quota-resume", "quota-switch"])
 })
 test("a 100% window is an ordinary dated hold: one sample, kept across restart until the reported deadline", async () => {
   const h = await setup()

@@ -13,6 +13,7 @@ export function budgetRecovery(ctx, { config, now, setTimer, clearTimer, signal,
   function matches(watch, route) {
     return watch && route?.managed && watch.directory === directory && watch.agent === route.agent &&
       same(watch.primary, route.primary) && same(watch.fallback, route.fallback) &&
+      (!watch.lastResort || same(watch.lastResort, route.lastResort)) &&
       (!watch.sessionDirectory || !route.sessionDirectory || watch.sessionDirectory === route.sessionDirectory) &&
       (same(watch.selected, route.current) || (watch.target && same(watch.target, route.current)))
   }
@@ -62,6 +63,7 @@ export function budgetRecovery(ctx, { config, now, setTimer, clearTimer, signal,
     }
     const watch = { directory, sessionDirectory: route.sessionDirectory ?? null, agent: route.agent,
       primary: route.primary, fallback: route.fallback, due, selected: next.model ?? route.current }
+    if (route.lastResort) watch.lastResort = route.lastResort
     op?.check()
     if (signal.aborted) return
     await ctx.storage.set(prefix + route.id, watch)

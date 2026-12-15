@@ -48,3 +48,12 @@ test("a missing Codex executable produces an actionable bounded failure", async 
     spawnProcess: (_command, args, options) => spawn("/nonexistent/opencode-quota-test/codex", args, options),
   }), /missing from the OpenCode server's PATH/)
 })
+
+test("Codex automatic transport reads identity and quota using one RPC process", async () => {
+  const result = await transport("success", { identify:true })
+  assert.match(result.quotaAccount,/^[a-f0-9]{64}$/)
+  assert.equal(result.rateLimits.primary.usedPercent,82)
+  assert.doesNotMatch(JSON.stringify(result),/fixture@example/)
+  assert.equal((await transport("no-account",{identify:true})).quotaAccount,null)
+  await assert.rejects(transport("account-change",{identify:true}),/account changed during quota lookup/)
+})

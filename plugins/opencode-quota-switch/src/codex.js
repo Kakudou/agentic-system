@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process"
 import { tmpdir } from "node:os"
 import { MeterError } from "./sources.js"
+import { accountFingerprint } from "./account.js"
 
 // One short-lived stdio connection. The only account operation is a quota read.
-export function readCodexLimits({ timeoutMs = 6000, signal, spawnProcess = spawn } = {}) {
+export function readCodexLimits({ timeoutMs = 6000, signal, identify = false, spawnProcess = spawn } = {}) {
   if (signal?.aborted) return Promise.reject(new MeterError("Quota check cancelled"))
   return new Promise((resolve, reject) => {
     const child = spawnProcess("codex", ["app-server", "--listen", "stdio://"], {
@@ -11,6 +12,9 @@ export function readCodexLimits({ timeoutMs = 6000, signal, spawnProcess = spawn
     })
     let settled = false
     let initialized = false
+    let quotaAccount = null
+    let gotAccount = !identify
+    let changed = false
     let buffer = ""
     let bytes = 0
     let forceKill
@@ -42,12 +46,20 @@ export function readCodexLimits({ timeoutMs = 6000, signal, spawnProcess = spawn
         if (!message.result || message.error) return finish(new MeterError("Codex initialization failed"))
         initialized = true
         send({ method: "initialized" })
+        if (identify) send({ id: 3, method: "account/read", params: { refreshToken: false } })
+        else send({ id: 2, method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } })
+      } else if (message?.id === 3 && identify && !gotAccount && !message.method) {
+        quotaAccount = accountFingerprint("codex", message.result?.account)
+        gotAccount = true
         send({ id: 2, method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } })
+      } else if (message?.method === "account/updated" && identify && gotAccount) {
+        changed = true
       } else if (message?.id === 2 && initialized && !message.method) {
         if (!message.result || message.error) {
           return finish(new MeterError("Codex could not read plan quota. Check the CLI's ChatGPT login."))
         }
-        finish(null, message.result)
+        if (changed) return finish(new MeterError("Codex account changed during quota lookup; retry the reading."))
+        finish(null, identify ? { ...message.result, quotaAccount } : message.result)
       } else if (message?.id !== undefined && message.method) {
         send({ id: message.id, error: { code: -32601, message: "Client method unavailable" } })
       }
@@ -79,7 +91,7 @@ export function readCodexLimits({ timeoutMs = 6000, signal, spawnProcess = spawn
       }
     })
     send({ id: 1, method: "initialize", params: {
-      clientInfo: { name: "opencode_quota_switch", title: "OpenCode Quota Switch", version: "0.5.0" },
+      clientInfo: { name: "opencode_quota_switch", title: "OpenCode Quota Switch", version: "0.7.0" },
       capabilities: { experimentalApi: false },
     } })
   })

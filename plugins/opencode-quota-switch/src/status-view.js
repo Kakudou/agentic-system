@@ -6,7 +6,7 @@ export function line(kind, text, tone = "base") {
   return { kind, runs: [{ text, tone }] }
 }
 
-export function windowRows(name, used, cutoff, reset) {
+export function windowRows(name, used, cutoff, reset, daily = false) {
   const width = 18
   const known = Number.isFinite(used)
   let tone = "unknown"
@@ -14,8 +14,11 @@ export function windowRows(name, used, cutoff, reset) {
     if (Number.isFinite(cutoff)) tone = used >= cutoff ? "high" : cutoff - used <= 10 ? "near" : "good"
     else tone = used === 100 ? "high" : "accent"
   }
-  const filled = !known || used === 0 ? 0 : used >= 100 ? width : Math.min(width - 1, Math.max(1, Math.round(width * used / 100)))
-  const summary = known ? used + "% used · " + Number((100 - used).toFixed(3)) + "% left" : "Usage unknown"
+  const total = daily ? cutoff : 100
+  const filled = !known || used === 0 ? 0 : used >= total ? width : Math.min(width - 1, Math.max(1, Math.round(width * used / total)))
+  const summary = !known ? "Usage unknown" : daily
+    ? used + "% of weekly quota used today · " + Math.max(0, Number((cutoff - used).toFixed(6))) + "% available today"
+    : used + "% used · " + Math.max(0, Number((100 - used).toFixed(3))) + "% left"
   const bar = []
   if (filled) bar.push({ text: "█".repeat(filled), tone })
   if (filled < width) bar.push({ text: (known ? "░" : "·").repeat(width - filled), tone: "muted" })

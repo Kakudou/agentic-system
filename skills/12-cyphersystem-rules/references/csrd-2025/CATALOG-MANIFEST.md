@@ -13,7 +13,7 @@
 - **Source revision:** this ZIP has no `.git` commit metadata. No Git SHA has been invented.
 - **Scope:** all Markdown files in the uploaded GitHub repository, not a claim that every non-SRD commercial supplement is included; text-to-original-DOCX equivalence is **not asserted**.
 - **License:** separate Cypher System Open License preserved in `CYPHER_LICENSE.md`. Do not relicense as runtime LGPL/MIT.
-- **No runtime internet / MCP:** catalog consists only of Markdown. Dice use the already-authorized native OpenCode/Claude plugin.
+- **No runtime internet / MCP:** catalog consists only of Markdown. Dice use the already-authorized native OpenCode dice plugin.
 
 ## File-by-file source hashes
 

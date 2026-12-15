@@ -41,7 +41,7 @@ Writer procedure: (1) read latest committed event ID and relevant existing files
 
 ## Native RPG dice plugin and manual fallback
 
-- Default on configured OpenCode 2 or Claude: Fuhyō calls the native in-process `rpg_dice` tool after confirming player-controlled pre-roll decisions. Record its unaltered JSON receipt and full faces in `mechanics.md`.
+- Default on configured OpenCode 2: Fuhyō calls the native in-process `rpg_dice` tool after confirming player-controlled pre-roll decisions. Record its unaltered JSON receipt and full faces in `mechanics.md`.
 - If the dice plugin is unavailable, the player may report actual faces for Shadowrun D6 pools or Cypher d20. Record `player-reported` provenance; do not imply an independently verified host roll.
 - If neither is available, **do not simulate randomness by storytelling**, by claiming 'the agent rolled', or by hashing a timestamp/chat message. Offer a pre-agreed deterministic cinematic adjudication under `rules-rulings.md`, and label the result nonrandom and non-official; or keep the attempt unresolved until dice are available.
 - The player remains entitled to optional Edge/Effort/XP and other tactical choices before resolution.

@@ -14,7 +14,6 @@ agents/*.md     → role and authority boundaries
 skills/*        → portable capability procedures
 plugins/*       → runtime enforcement and managed skill-mode routing
 manual_plugins/* → host-side infrastructure integrations (e.g. TencentDB memory)
-claude_plugins/* → Claude Code host adapters
 host/tools      → actual capability
 TencentDB       → durable memory infrastructure
 Obsidian        → configured knowledge base
@@ -370,7 +369,7 @@ The `97-gadget-*` skills are optional appendages to an already-complete answer.
 
 The gadgets themselves do not own invocation probability or response-finalization policy.
 
-A host runtime plugin owns ambient selection: each eligible ordinary user turn is evaluated once, that selection holds across continuation/tool requests for the same turn, and only the selected appendages are authorized for that turn. The controller performs any selected skill invocation inside the same assistant execution. The mode-router remains authoritative for a selected gadget's availability only if that gadget is configured as a managed JohnnyDecimal skill. Host-specific selection details live in `README.md` and the plugin docs under `plugins/` and `claude_plugins/`. The Claude Code gadget adapter (`claude_plugins/otsumi`) keeps ambient gadgets on by default, and `OTSUMI_GADGETS_MODE` set to a non-`dev` value suppresses them.
+A host runtime plugin owns ambient selection: each eligible ordinary user turn is evaluated once, that selection holds across continuation/tool requests for the same turn, and only the selected appendages are authorized for that turn. The controller performs any selected skill invocation inside the same assistant execution. The mode-router remains authoritative for a selected gadget's availability only if that gadget is configured as a managed JohnnyDecimal skill. Host-specific selection details live in `README.md` and the plugin docs under `plugins/`.
 
 Ambient selection must never override a stricter presentation contract. The default runtime therefore suppresses random appendages in locked character-chat and gamemaster modes, where an unrelated out-of-character appendix could violate persona, narration, or immersion rules. Explicit/manual gadget invocation remains a normal capability when the user actually asks for it, and plugin configuration may opt additional modes in deliberately.
 

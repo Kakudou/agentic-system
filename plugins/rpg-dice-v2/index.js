@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { rollDice, RPG_DICE } from './generated/rpg-dice.js'
+import { rollDice, RPG_DICE } from './lib/rpg-dice.js'
 
 const BRIDGE_KEY = Symbol.for('kakudou.mode-router.v2.bridge')
 const PLUGIN_ID = 'kakudou.rpg-dice'

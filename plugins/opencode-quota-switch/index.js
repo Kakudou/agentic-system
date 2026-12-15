@@ -5,6 +5,7 @@ import { quotaReader } from "./src/quota.js"
 import { bounded, probePrimary } from "./src/sources.js"
 import { availabilityFailure, retryAfter } from "./src/failures.js"
 import { budgetRouter } from "./src/budget-router.js"
+import { forcedRouting, forcedStatus } from "./src/forced.js"
 import { createControl, Stale } from "./src/control.js"
 import { QuotaStatus } from "./rpc.js"
 export { retryAfter } from "./src/failures.js"
@@ -25,15 +26,13 @@ export async function setupRouter(ctx, {
   const config = settings(ctx.options)
   const controller = new AbortController()
   const noBudgets = "No shared subscription budgets are configured here. The Claude Max and ChatGPT Plus preset enables this report."
-  if (!config.agents.size && !config.legacy.size && !config.budgets.size) {
-    if (ctx.rpc?.register) await ctx.rpc.register(QuotaStatus, { status: async () => ({ text: noBudgets }) })
-    return () => controller.abort()
-  }
   const { signal } = controller
   const serialize = keyedQueue()
   // The pause flag is hydrated before any hook registers.
   const control = createControl(ctx, { now, log })
   await control.hydrate()
+  const forced = forcedRouting(ctx, control, { serialize, signal, log,
+    sessionKey: id => (config.budgets.size ? "budget-session/" : "session/") + id })
   const meter = quotaReader(config, read, fetcher, now, signal, ctx.storage, serialize, readClaude)
   const quota = meter.evaluate
   let registration
@@ -42,13 +41,13 @@ export async function setupRouter(ctx, {
     catch { /* The persistent status remains available to disconnected clients. */ }
   }
   if (config.budgets.size) {
-    const router = await budgetRouter(ctx, { config, meter, now, log, serialize, signal, setTimer, clearTimer, notify, control })
-    if (ctx.rpc?.register) registration = await ctx.rpc.register(QuotaStatus, { status: router.status })
-    await control.register(control.bind({ meter, router, notify }))
+    const router = await budgetRouter(ctx, { config, meter, now, log, serialize, signal, setTimer, clearTimer, notify, control, forced })
+    if (ctx.rpc?.register) registration = await ctx.rpc.register(QuotaStatus, { status: input => control.forced ? forcedStatus(control) : router.status(input) })
+    await control.register(control.bind({ meter, router, notify, forced }))
     return () => controller.abort()
   }
   if (ctx.rpc?.register) {
-    registration = await ctx.rpc.register(QuotaStatus, { status: async () => ({
+    registration = await ctx.rpc.register(QuotaStatus, { status: async () => control.forced ? forcedStatus(control) : ({
       text: (control.paused ? "Routing paused since " + new Date(control.since).toISOString() +
         ". Plugin limits are bypassed. Use /quota-resume to restore routing.\n\n" : "") + noBudgets,
     }) })
@@ -318,6 +317,8 @@ export async function setupRouter(ctx, {
     if (!id || signal.aborted || control.paused) return false
     const op = trigger.op ?? control.op()
     try {
+      if (trigger.kind === "timer") await forced.apply(id)
+      op.check()
       return await serialize(sessionKey(id), () => reconcile(id, { ...trigger, op }))
     } catch (error) {
       if (signal.aborted || error instanceof Stale || !op.valid()) return false
@@ -331,15 +332,16 @@ export async function setupRouter(ctx, {
     }
   }
 
-  await ctx.session.hook("prompt", async ({ sessionID }) => { await check(sessionID, { kind: "prompt" }) })
-  await ctx.tool.hook("execute.after", async ({ sessionID, agent }) => { await check(sessionID, { kind: "tool", agent }) })
+  await ctx.session.hook("prompt", forced.admission(async ({ sessionID }) => { await check(sessionID, { kind: "prompt" }) }))
+  await ctx.tool.hook("execute.after", forced.admission(async ({ sessionID, agent }) => { await check(sessionID, { kind: "tool", agent }) }))
+  await ctx.session.hook("experimental.model.resolve", forced.dispatch())
   await ctx.session.hook("http.response", async ({ sessionID, kind, model, agent, response }) => {
     // Only unambiguous capacity/service failures at this layer. Other provider errors are classified by retry.
     if (control.paused || kind !== "primary" || !(response.status === 429 || (response.status >= 500 && response.status < 600))) return
     await check(sessionID, { kind: "http", model, agent, quotaError: response.status === 429, failure: { reason: "HTTP " + response.status },
       until: retryAfter(response.headers.get("retry-after"), now()) })
   })
-  await ctx.session.hook("retry", async event => {
+  await ctx.session.hook("retry", forced.retry(async event => {
     // While paused OpenCode's own retry decision stands.
     if (control.paused) return
     const failure = availabilityFailure(event.error)
@@ -348,7 +350,7 @@ export async function setupRouter(ctx, {
     const redirect = await check(event.sessionID, { kind: "retry", model: event.model, agent: event.agent,
       failure, quotaError, allowRetry: event.decision.retry || failure.safeRetry })
     if (redirect) event.decision = { retry: true, delay: 0 }
-  })
+  }))
 
   async function restoreTimers() {
     if (!config.background || !ctx.storage.scan || control.paused) return
@@ -462,7 +464,7 @@ export async function setupRouter(ctx, {
     },
     rearm() { void restoreTimers().catch(() => warn("host", "Could not restore routing timers.")) },
   }
-  await control.register(control.bind({ meter, router, notify }))
+  await control.register(control.bind({ meter, router, notify, forced }))
   return () => {
     controller.abort()
     for (const id of timers.keys()) cancelTimer(id)

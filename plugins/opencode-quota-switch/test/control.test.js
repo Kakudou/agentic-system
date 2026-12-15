@@ -5,8 +5,10 @@ import { readFile } from "node:fs/promises"
 import { modelKey, modelRef, settings } from "../src/config.js"
 import { harness, limits, epoch, sol, terra, backupModel } from "./fixtures.js"
 
-const plan = JSON.parse(await readFile(new URL("../examples/opencode.json", import.meta.url)))
-const options = plan.plugins[0].options
+const plan = JSON.parse(await readFile(new URL("../examples/opencode-legacy.json", import.meta.url)))
+const options = structuredClone(plan.plugins[0].options)
+// Regression suite for the original two-tier policy, with the new optional daily cap disabled.
+for (const budget of Object.values(options.budgets)) delete budget.windows.daily
 const m = value => modelRef(value)
 const p = id => m(plan.agents[id].model)
 const f = id => m(options.agents[id].fallback)
@@ -357,7 +359,7 @@ const threshold = { fallback: modelKey(backupModel), threshold: { meter: "codex"
 test("legacy and error-only routes register the same commands and honor the pause", async () => {
   for (const agents of [{ kinsho: threshold }, { kinsho: { fallback: modelKey(backupModel) } }]) {
     const h = await legacy(agents)
-    assert.deepEqual([...h.commands.keys()].sort(), ["quota-pause", "quota-refresh", "quota-resume"])
+    assert.deepEqual([...h.commands.keys()].sort(), ["quota-pause", "quota-refresh", "quota-resume", "quota-switch"])
     await h.run("quota-pause", "s")
     h.result = limits(95, 0)
     await h.prompt(); await h.tool()

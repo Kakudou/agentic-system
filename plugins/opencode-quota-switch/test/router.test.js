@@ -6,7 +6,7 @@ import { harness, limits, sol, terra, backupModel, epoch } from "./fixtures.js"
 test("server entrypoint registers v2 hooks without making a model or quota request at startup", async () => {
   assert.equal(typeof plugin.setup, "function")
   const h = await harness()
-  assert.deepEqual(Object.keys(h.hooks).sort(), ["session.http.response", "session.prompt", "session.retry", "tool.execute.after"])
+  assert.deepEqual(Object.keys(h.hooks).sort(), ["session.experimental.model.resolve", "session.http.response", "session.prompt", "session.retry", "tool.execute.after"])
   assert.equal(h.reads, 0)
 })
 
