@@ -7,8 +7,9 @@ vaults:
     config_root: ".obsidian/"
 
     top_level:
+      "009-Dashboards/": "009.000.dashboard, 009.001.personal, 009.002.workspace, 009.004.srs"
       "000-Meta/": "settings, plugins, and 003-Templates/"
-      "010-Planners/": "011-Yearly, 012-Monthly, 013-Weekly, 014-Daily"
+      "010-Planners/": "011-Yearly, 012-Monthly, 013-Weekly, 014-Daily, 015-Events"
       "020-Feedbacks/": "021-Yearly, 022-Monthly, 023-Weekly, 024-Daily"
       "030-Funnel/": "031-Notes, 032-Attachments, 033-Zettels, 034-Resources"
       "100-Personal/": "101-Funnel, 200-Projects, 300-Areas_of_Responsabilities, 400-Resources, 500-Archived"
@@ -31,10 +32,12 @@ vaults:
       feedback_monthly_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/020-Feedbacks/022-Monthly/"
       feedback_weekly_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/020-Feedbacks/023-Weekly/"
       feedback_daily_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/020-Feedbacks/024-Daily/"
-      event_root: null
-      recurring_event_root: null
-      srs_japanese_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/100-Personal/200-Projects/201-SRS_learning/201.001-Japanese/deck/"
-      srs_german_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/100-Personal/200-Projects/201-SRS_learning/201.003-Deutsch/deck/"
+      event_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/010-Planners/015-Events/"
+      recurring_event_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/010-Planners/015-Events/recurring/"
+      srs_japanese_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/100-Personal/200-Projects/201-SRS_learning/201.001.Japanese/deck/"
+      srs_elsassisch_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/100-Personal/200-Projects/201-SRS_learning/201.002.Elsassich/deck/"
+      srs_german_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/100-Personal/200-Projects/201-SRS_learning/201.003.Deutsch/deck/"
+      dashboards_root: "/home/kakudou/Arcology/ObsidianMD/volgna-gath/009-Dashboards/"
 
     root_groups:
       all_zettel_roots:
@@ -49,11 +52,12 @@ vaults:
       definition_template: "000-Meta/003-Templates/003.002.definition.md"
       daily_planner_template: "000-Meta/003-Templates/003.003.dailyplanner.md"
       weekly_planner_template: "000-Meta/003-Templates/003.004.weeklyplanner.md"
-      kanban_board_template: "000-Meta/003-Templates/003.005.kanbanboard.md"
-      kanban_card_template: "000-Meta/003-Templates/003.006.kanbancard.md"
+      kanban_board_template: null
+      kanban_card_template: null
       gherkin_template: "000-Meta/003-Templates/003.007.gherkin.md"
       swot_template: "000-Meta/003-Templates/003.008.swot.md"
       snippets_template: "000-Meta/003-Templates/003.009.snippets.md"
+      harmonica_template: "000-Meta/003-Templates/003.011.harmonica.md"
       retrofeedback_template: "000-Meta/003-Templates/003.010.retrofeedback.md"
       resource_template: null
       law_template: "000-Meta/003-Templates/003.012.law.md"
@@ -68,6 +72,8 @@ vaults:
       yearly_retro_template: "000-Meta/003-Templates/003.021.yearlyretro.md"
       srscard_template: "000-Meta/003-Templates/003.022.srscard.md"
       srslog_template: "000-Meta/003-Templates/003.023.srslog.md"
+      chunk_template: "000-Meta/003-Templates/003.024.chunk.md"
+      derived_gherkin_template: "000-Meta/003-Templates/003.025.derived-gherkin.md"
       brainstorm_template: null
 
     conventions:
