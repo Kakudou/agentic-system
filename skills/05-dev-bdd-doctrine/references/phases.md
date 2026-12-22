@@ -1,4 +1,4 @@
-# Six BDD Phases
+# Seven BDD Phases
 
 ## Phase 1 — Gherkin Spec
 
@@ -29,7 +29,27 @@ Critical/major accepted traps become explicit constraint scenarios under:
 
 Do not convert an unapproved risk hypothesis into a requirement.
 
-## Phase 3 — RED Tests
+## Phase 3 — Sprint Planning
+
+Purpose: decompose the accepted criteria into build chunks and select the first MVP tier.
+
+Inputs: the accepted criteria — the spec or design document when present, plus the Phase 1 and Phase 2 outputs.
+
+Outputs:
+
+- the decomposition: chunks, their MVP tier assignments, and build order;
+- the tier selected for the next sprint.
+
+Rules:
+
+- a sprint carries one whole MVP tier; its chunks run in dependency order;
+- chunks are PR-sized work items;
+- the spec's Feature boundary is stable across sprints: no per-chunk Features, no per-chunk approval gates;
+- a sprint's scenario scope is the tier's chunks' acceptance criteria, derived from the accepted criteria and never expanded.
+
+The decomposition is produced once per scope and amended, not re-run, as work progresses; see [sprint cycles](sprint-cycles.md) for the cycle method.
+
+## Phase 4 — RED Tests
 
 Purpose: encode accepted behavior as executable failure evidence.
 
@@ -40,9 +60,9 @@ Rules:
 - a failing test must fail because behavior is absent/wrong, not because the test cannot import or collect;
 - test authoring and test execution are separate facts.
 
-Phase 3 completes only with actual RED execution evidence.
+Phase 4 completes only with actual RED execution evidence.
 
-## Phase 4 — GREEN Implementation
+## Phase 5 — GREEN Implementation
 
 Purpose: implement only enough behavior to satisfy the accepted tests.
 
@@ -56,9 +76,9 @@ Rules:
 
 Implementation and GREEN execution evidence are separate facts.
 
-## Phase 5 — Refactor
+## Phase 6 — Refactor
 
-Purpose: improve structure without behavior change.
+Purpose: improve structure without behavior change. This phase runs per chunk, within that chunk's work.
 
 For each atomic refactor:
 
@@ -84,7 +104,19 @@ Forbidden:
 - new dependency unrelated to the accepted behavior;
 - weakening tests to accommodate the refactor.
 
-## Phase 6 — Quality
+### Sprint-Scope Consolidation
+
+After the sprint's chunks are done, run one consolidation pass across the codebase the sprint touched: extraction, deduplication, naming, and structure, grounded in the accumulated implementation.
+
+Rules:
+
+- the pass is behavior-preserving; the atomic-refactor rules above govern it;
+- it addresses the whole surface the sprint touched, not one chunk's local structure;
+- the full test suite must be GREEN before the tier gate.
+
+The pass is named, never numbered: the numbered phases stay at seven.
+
+## Phase 7 — Quality
 
 Purpose: close delivery with applicable mechanical evidence and an independent judgment.
 

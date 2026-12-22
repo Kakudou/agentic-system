@@ -2,6 +2,24 @@
 
 The doctrine distinguishes authored artifacts from observed execution evidence.
 
+## Decomposition Gate
+
+When the input is a specification, an accepted decomposition precedes the sprint.
+
+Valid decomposition evidence contains:
+
+- a decomposition record: chunks as PR-sized work items in build-dependency order, with MVP tier assignments;
+- explicit acceptance: the record was previewed and approved, not merely drafted;
+- derivation from accepted criteria: the spec or design document when present, plus the Phase 1 and Phase 2 outputs.
+
+Not accepted:
+
+- an unpreviewed or unapproved decomposition;
+- a decomposition derived from criteria that were never accepted;
+- per-chunk approval gates standing in for the tier's acceptance.
+
+Gate order: accepted decomposition, then RED.
+
 ## RED Gate
 
 Valid RED evidence contains:
@@ -39,6 +57,12 @@ Not GREEN:
 Each atomic refactor must be followed by focused GREEN evidence before another refactor begins.
 
 If preservation fails, repair or revert that refactor before proceeding.
+
+## Consolidation Gate
+
+The sprint-scope consolidation pass is behavior-preserving, and the full test suite must be GREEN before the tier gate begins.
+
+If the pass breaks preservation, repair or revert its changes before the tier gate.
 
 ## Quality Gate
 
