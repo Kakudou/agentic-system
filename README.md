@@ -8,7 +8,10 @@ It is not an SDK and it does not pretend Markdown is a runtime. The repository s
 
 ```text
 system.md
-    global routing, evidence, authority, and shared safety law
+    always-on core of the global law (under 5,000 characters)
+
+skills/00-agent-load-contract/
+    the complete system contract: routing, evidence, authority, shared safety law and flows
 
 agents/*.md
     role identity and ownership boundaries
@@ -147,7 +150,8 @@ Obsidian knowledge and runtime memory are separate systems.
 
 ## Repository layout
 
-- [system.md](system.md) — global system law and routing invariants.
+- [system.md](system.md) — always-on core of the global system law and routing invariants, kept under 5,000 characters.
+- [skills/00-agent-load-contract/](skills/00-agent-load-contract/SKILL.md) — the complete system contract, loaded before the first state-changing action and before each flow; `system.md` condenses it.
 - [agents/](agents/) — the eight role contracts.
 - [skills/](skills/) — reusable capabilities at `skills/<name>/SKILL.md`.
 - `skills/synced/` — a synced bucket directory (one ID-named folder) holding externally sourced skills (`docs`, `docx`, `google-workspace`, `import-memory`, `morning`, `pdf`, `pptx`, `skill-creator`, `xlsx`), listed with their `source` (`anthropic` / `anthropic-example`) in its `manifest.json`. These are not JohnnyDecimal skills of this repository.
@@ -196,6 +200,7 @@ Host-specific delegation adapters remain the host's responsibility.
 - **Runtime policy in runtime code.** Hard enforcement such as skill modes belongs to plugins, not prose duplicated across skills.
 - **Configuration has an owner.** Obsidian topology belongs to the vault-overview skill; durable memory belongs to the host's configured infrastructure.
 - **Plain contracts.** Keep the repository inspectable and understandable without hidden workflow schemas.
+- **Small always-on law.** `system.md` stays under 5,000 characters because every agent receives it on every request. New law goes into a reference of `00-agent-load-contract`, with at most a condensed line in `system.md`.
 
 ## Fiction-first tabletop RPG (gamemaster mode)
 
